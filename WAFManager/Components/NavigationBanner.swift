@@ -11,11 +11,13 @@ struct NavigationBanner: View {
             HStack {
                 Button("WAF Manager", action: onWAFManagerTap)
                     .font(.headline)
+                    .accessibilityIdentifier("nav.wafManager")
 
                 Spacer()
 
                 Button("API Keys", action: onAPIKeysTap)
                     .font(.headline)
+                    .accessibilityIdentifier("nav.apiKeys")
             }
 
             if !breadcrumbs.isEmpty {

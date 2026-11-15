@@ -2,13 +2,11 @@ import SwiftUI
 
 struct AppRootView: View {
     @Bindable var manager: APIConnectionManager
-    private let tester: ConnectionTesting
 
     @State private var path: [AppDestination] = []
 
-    init(manager: APIConnectionManager, tester: ConnectionTesting = MockConnectionTester()) {
+    init(manager: APIConnectionManager) {
         self.manager = manager
-        self.tester = tester
     }
 
     var body: some View {
@@ -31,6 +29,11 @@ struct AppRootView: View {
             )
             .navigationDestination(for: AppDestination.self) { destination in
                 destinationView(destination)
+            }
+        }
+        .onAppear {
+            if path.isEmpty && manager.hasUsableActiveConnection {
+                path = [.accounts]
             }
         }
     }
@@ -57,10 +60,13 @@ struct AppRootView: View {
             )
         case .addAPIKey:
             AddAPIKeyView(
-                tester: tester,
                 onSave: { name, apiID, apiKey in
-                    _ = manager.addConnection(name: name, apiID: apiID, apiKey: apiKey)
-                    path = []
+                    do {
+                        _ = try manager.addConnection(name: name, apiID: apiID, apiKey: apiKey)
+                        path = []
+                    } catch {
+                        // The add view presents the sanitized error state.
+                    }
                 },
                 onSelectDestination: navigate(to:),
                 onWAFManagerTap: navigateWAFManager,
@@ -70,7 +76,6 @@ struct AppRootView: View {
             ManageAPIKeyView(
                 manager: manager,
                 connectionID: connectionID,
-                tester: tester,
                 onReplaceAPIKey: { id in
                     path.append(.replaceAPIKey(id))
                 },
@@ -82,7 +87,6 @@ struct AppRootView: View {
             ReplaceAPIKeyView(
                 manager: manager,
                 connectionID: connectionID,
-                tester: tester,
                 onSelectDestination: navigate(to:),
                 onWAFManagerTap: navigateWAFManager,
                 onAPIKeysTap: navigateAPIKeys
