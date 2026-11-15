@@ -11,6 +11,7 @@
     ],
   },
   "files": [
+    { "kind": "folder", "path": ".github", "target-membership": [ "WAFManager" ] },
     { "path": ".gitignore", "target-membership": [ "WAFManager/resources" ] },
     { "kind": "folder", "path": "WAFManager", "target-membership": [ "WAFManager" ] },
     { "kind": "folder", "path": "WAFManagerTests", "target-membership": [ "WAFManagerTests" ] },
