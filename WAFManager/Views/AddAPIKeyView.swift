@@ -7,9 +7,10 @@ struct AddAPIKeyView: View {
     @State private var apiID = ""
     @State private var apiKey = ""
     @State private var testMessage: String?
+    @State private var errorMessage: String?
+    @State private var isSaving = false
 
-    var tester: ConnectionTesting
-    var onSave: (String, String, String) -> Void
+    var onSave: (String, String, String) throws -> Void
     var onSelectDestination: (AppDestination) -> Void
     var onWAFManagerTap: () -> Void
     var onAPIKeysTap: () -> Void
@@ -36,32 +37,44 @@ struct AddAPIKeyView: View {
             Section("Connection") {
                 TextField("Name", text: $name)
                     .textInputAutocapitalization(.words)
+                    .accessibilityIdentifier("add.name")
                 TextField("API ID", text: $apiID)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .accessibilityIdentifier("add.apiID")
                 SecureField("API Key", text: $apiKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .accessibilityIdentifier("add.apiKey")
             }
 
             Section("Actions") {
                 Button("Save") {
-                    onSave(name, apiID, apiKey)
-                    dismiss()
-                }
-                .disabled(!isValid)
+                    isSaving = true
+                    defer { isSaving = false }
 
-                Button("Cancel") {
-                    dismiss()
-                }
-
-                Button("Test Connection") {
-                    Task {
-                        let isSuccess = await tester.testConnection(apiID: apiID, apiKey: apiKey)
-                        testMessage = isSuccess ? "Connection test succeeded." : "Connection test failed. Check the values and try again."
+                    do {
+                        try onSave(name, apiID, apiKey)
+                        apiKey = ""
+                        dismiss()
+                    } catch {
+                        errorMessage = error.localizedDescription
                     }
                 }
+                .disabled(!isValid || isSaving)
+                .accessibilityIdentifier("add.save")
+
+                Button("Cancel") {
+                    apiKey = ""
+                    dismiss()
+                }
+                .accessibilityIdentifier("add.cancel")
+
+                Button("Test Connection") {
+                    testMessage = "Live connection testing will be available in 0.1.0-alpha.3."
+                }
                 .disabled(!isValid)
+                .accessibilityIdentifier("add.test")
             }
 
             if let testMessage {
@@ -70,7 +83,17 @@ struct AddAPIKeyView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            if let errorMessage {
+                Section {
+                    Text(errorMessage)
+                        .foregroundStyle(.red)
+                }
+            }
         }
         .navigationBarBackButtonHidden(true)
+        .onDisappear {
+            apiKey = ""
+        }
     }
 }

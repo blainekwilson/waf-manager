@@ -5,7 +5,6 @@ struct ManageAPIKeyView: View {
     @Environment(\.dismiss) private var dismiss
 
     let connectionID: UUID
-    var tester: ConnectionTesting
     var onReplaceAPIKey: (UUID) -> Void
     var onSelectDestination: (AppDestination) -> Void
     var onWAFManagerTap: () -> Void
@@ -14,6 +13,7 @@ struct ManageAPIKeyView: View {
     @State private var name = ""
     @State private var apiID = ""
     @State private var testMessage: String?
+    @State private var errorMessage: String?
     @State private var showDeleteAlert = false
 
     private var connection: APIConnection? {
@@ -44,11 +44,13 @@ struct ManageAPIKeyView: View {
             } else {
                 Section("Connection") {
                     TextField("Name", text: $name)
+                        .accessibilityIdentifier("manage.name")
                     TextField("API ID", text: $apiID)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("manage.apiID")
 
-                    LabeledContent("Credential", value: "Stored Securely")
+                    LabeledContent("Credential", value: manager.credentialStatusText(for: connectionID))
 
                     if isActive {
                         LabeledContent("Status", value: "Active")
@@ -59,35 +61,47 @@ struct ManageAPIKeyView: View {
                     Button("Replace API Key") {
                         onReplaceAPIKey(connectionID)
                     }
+                    .accessibilityIdentifier("manage.replace")
 
                     Button("Test Connection") {
-                        guard let connection else { return }
-                        Task {
-                            let isSuccess = await tester.testConnection(apiID: apiID, apiKey: connection.storedAPIKey)
-                            testMessage = isSuccess ? "Connection test succeeded." : "Connection test failed. Check the values and try again."
-                        }
+                        testMessage = "Live connection testing will be available in 0.1.0-alpha.3."
                     }
+                    .accessibilityIdentifier("manage.test")
 
                     if !isActive {
                         Button("Make Active") {
-                            manager.setActiveConnection(connectionID)
+                            _ = manager.setActiveConnection(connectionID)
                         }
+                        .accessibilityIdentifier("manage.makeActive")
                     }
 
                     Button("Save") {
-                        manager.updateConnection(id: connectionID, name: name, apiID: apiID)
-                        dismiss()
+                        do {
+                            try manager.updateConnection(id: connectionID, name: name, apiID: apiID)
+                            dismiss()
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
                     }
+                    .accessibilityIdentifier("manage.save")
 
                     Button("Delete API Key", role: .destructive) {
                         showDeleteAlert = true
                     }
+                    .accessibilityIdentifier("manage.delete")
                 }
 
                 if let testMessage {
                     Section {
                         Text(testMessage)
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .foregroundStyle(.red)
                     }
                 }
             }
@@ -99,8 +113,12 @@ struct ManageAPIKeyView: View {
         }
         .alert("Delete API Key", isPresented: $showDeleteAlert) {
             Button("Delete", role: .destructive) {
-                manager.deleteConnection(id: connectionID)
-                dismiss()
+                do {
+                    try manager.deleteConnection(id: connectionID)
+                    dismiss()
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: {

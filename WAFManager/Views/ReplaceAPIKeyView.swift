@@ -5,13 +5,13 @@ struct ReplaceAPIKeyView: View {
     @Environment(\.dismiss) private var dismiss
 
     let connectionID: UUID
-    var tester: ConnectionTesting
     var onSelectDestination: (AppDestination) -> Void
     var onWAFManagerTap: () -> Void
     var onAPIKeysTap: () -> Void
 
     @State private var newAPIKey = ""
     @State private var testMessage: String?
+    @State private var errorMessage: String?
 
     private var connection: APIConnection? {
         manager.connection(withID: connectionID)
@@ -45,32 +45,46 @@ struct ReplaceAPIKeyView: View {
                     SecureField("Replacement API Key", text: $newAPIKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("replace.apiKey")
                 }
 
                 Section("Actions") {
                     Button("Test Connection") {
-                        Task {
-                            let isSuccess = await tester.testConnection(apiID: connection.apiID, apiKey: newAPIKey)
-                            testMessage = isSuccess ? "Connection test succeeded." : "Connection test failed. Check the values and try again."
+                        testMessage = "Live connection testing will be available in 0.1.0-alpha.3."
+                    }
+                    .disabled(!isValid)
+                    .accessibilityIdentifier("replace.test")
+
+                    Button("Save") {
+                        do {
+                            try manager.replaceAPIKey(id: connectionID, newAPIKey: newAPIKey)
+                            newAPIKey = ""
+                            dismiss()
+                        } catch {
+                            errorMessage = error.localizedDescription
                         }
                     }
                     .disabled(!isValid)
-
-                    Button("Save") {
-                        manager.replaceAPIKey(id: connectionID, newAPIKey: newAPIKey)
-                        dismiss()
-                    }
-                    .disabled(!isValid)
+                    .accessibilityIdentifier("replace.save")
 
                     Button("Cancel") {
+                        newAPIKey = ""
                         dismiss()
                     }
+                    .accessibilityIdentifier("replace.cancel")
                 }
 
                 if let testMessage {
                     Section {
                         Text(testMessage)
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .foregroundStyle(.red)
                     }
                 }
             } else {
@@ -80,5 +94,8 @@ struct ReplaceAPIKeyView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .onDisappear {
+            newAPIKey = ""
+        }
     }
 }

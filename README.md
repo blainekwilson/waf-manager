@@ -12,7 +12,7 @@ WAF Manager currently focuses on a simple operator workflow:
 - Select one active connection.
 - Navigate to account and subaccount listings for the active connection.
 
-The current codebase delivers a UI-first milestone with in-memory mock data and no production API communication.
+The current codebase delivers UI + persistent credential management milestones with mock account data and no production Imperva API communication.
 
 ## Project Objectives
 
@@ -24,10 +24,10 @@ The current codebase delivers a UI-first milestone with in-memory mock data and 
 
 ## Current Development Status
 
-- Version status: **0.1.0-alpha.1 (in progress)**
+- Version status: **0.1.0-alpha.2 (in progress)**
 - Stability: early pre-release
 - Data source: mock/in-memory
-- Persistence: not yet implemented
+- Persistence: implemented for connection metadata and credentials
 
 ## Implemented Functionality
 
@@ -36,17 +36,20 @@ The current codebase delivers a UI-first milestone with in-memory mock data and 
 - Add API key screen with `Save`, `Cancel`, and `Test Connection` actions.
 - Manage API key screen with editable name/API ID, explicit replace flow, `Make Active`, `Save`, and delete confirmation.
 - Replace API key screen with empty secure input and test/save/cancel actions.
-- In-memory active connection manager with UUID-based connections.
+- Active connection manager with UUID-based connections.
+- Keychain-backed credential storage using generic password items.
+- UserDefaults-backed connection metadata and active connection persistence.
+- Startup reconciliation for metadata + credential availability.
 - Active connection state rules covered by unit tests.
+- Expanded unit tests for credential storage, persistence, failure handling and reconciliation.
+- UI tests for add/manage/replace/delete/navigation/active restore workflows.
 - Accounts screen with per-connection mock parent/subaccount data, expand/collapse, and search.
 
 ## Planned Functionality
 
-- Keychain storage for API IDs and API keys.
-- UserDefaults storage for connection metadata and active connection UUID.
 - Imperva API client integration with authenticated connection validation.
 - Live account/subaccount discovery with pagination and error handling.
-- Additional test coverage (credential management, API behavior, UI flows).
+- Additional API behavior coverage (transport errors, pagination, response decoding).
 - Site/origin management in later releases.
 
 ## Technology Stack
@@ -54,8 +57,10 @@ The current codebase delivers a UI-first milestone with in-memory mock data and 
 - Swift
 - SwiftUI
 - Observation (`@Observable`, `@Bindable`)
+- Security framework (Keychain Services)
+- UserDefaults
 - Swift Testing (unit tests)
-- XCTest (UI test target scaffold)
+- XCTest (UI tests)
 - Xcode project (`.xcodeproj`)
 
 ## Development Prerequisites
@@ -77,6 +82,7 @@ Optional command-line build/test examples:
 cd /Users/blaine/Documents/Projects/Swift/WAFManager
 xcodebuild -project WAFManager.xcodeproj -scheme WAFManager -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build
 xcodebuild -project WAFManager.xcodeproj -scheme WAFManager -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test -only-testing:WAFManagerTests
+xcodebuild -project WAFManager.xcodeproj -scheme WAFManager -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test -only-testing:WAFManagerUITests
 ```
 
 ## Security and Credential Storage Overview
@@ -85,13 +91,14 @@ Current milestone behavior:
 
 - API key entry uses `SecureField` in UI.
 - Existing API keys are not shown in management views.
-- Credentials are currently held in process memory only for mock workflows.
+- API IDs and API keys are stored in iOS Keychain.
+- Connection names, UUIDs, and active connection UUID are stored in UserDefaults.
 
 Planned security architecture:
 
-- API IDs and API keys in iOS Keychain.
-- Connection names/UUID metadata and active connection UUID in UserDefaults.
 - No credential logging and explicit confirmation on destructive actions.
+- Network/API error mapping and live validation in alpha.3.
+- HTTPS-only Imperva API communication with standard certificate validation in alpha.3.
 
 ## Documentation
 

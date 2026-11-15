@@ -11,6 +11,16 @@
     ],
   },
   "files": [
+    {
+      "kind": "group",
+      "path": "docs",
+      "children": [
+        { "path": "architecture.md", "target-membership": [ "WAFManager/resources" ] },
+        { "path": "imperva-api-reference.md", "target-membership": [ "WAFManager/resources" ] },
+        { "path": "requirements.md", "target-membership": [ "WAFManager/resources" ] },
+        { "path": "roadmap.md", "target-membership": [ "WAFManager/resources" ] },
+      ],
+    },
     { "kind": "folder", "path": ".github", "target-membership": [ "WAFManager" ] },
     { "path": ".gitignore", "target-membership": [ "WAFManager/resources" ] },
     { "kind": "folder", "path": "WAFManager", "target-membership": [ "WAFManager" ] },

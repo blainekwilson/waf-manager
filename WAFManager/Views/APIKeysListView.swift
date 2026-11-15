@@ -19,6 +19,11 @@ struct APIKeysListView: View {
             )
 
             List {
+                if let startupErrorMessage = manager.startupErrorMessage {
+                    Text(startupErrorMessage)
+                        .foregroundStyle(.red)
+                }
+
                 if manager.connections.isEmpty {
                     Text("No API connections configured yet.")
                         .foregroundStyle(.secondary)
@@ -42,20 +47,32 @@ struct APIKeysListView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
+                        if connection.credentialAvailability != .available {
+                            Text(manager.credentialStatusText(for: connection.id))
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                        }
+
                         HStack {
                             Button("Accounts") {
-                                manager.setActiveConnection(connection.id)
-                                onAccounts(connection.id)
+                                if manager.setActiveConnection(connection.id) {
+                                    onAccounts(connection.id)
+                                }
                             }
+                            .disabled(connection.credentialAvailability != .available)
+                            .accessibilityIdentifier("connection.\(connection.id.uuidString).accounts")
 
                             Button("Manage") {
                                 onManage(connection.id)
                             }
+                            .accessibilityIdentifier("connection.\(connection.id.uuidString).manage")
 
                             if manager.activeConnectionID != connection.id {
                                 Button("Make Active") {
-                                    manager.setActiveConnection(connection.id)
+                                    _ = manager.setActiveConnection(connection.id)
                                 }
+                                .disabled(connection.credentialAvailability != .available)
+                                .accessibilityIdentifier("connection.\(connection.id.uuidString).makeActive")
                             }
                         }
                         .buttonStyle(.bordered)
@@ -68,6 +85,7 @@ struct APIKeysListView: View {
             Button("Add API Key", action: onAdd)
                 .buttonStyle(.borderedProminent)
                 .padding(.horizontal)
+                .accessibilityIdentifier("apiKeys.add")
         }
         .navigationBarBackButtonHidden(true)
     }
