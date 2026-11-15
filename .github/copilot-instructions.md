@@ -2,9 +2,16 @@
 
 ## Application Overview
 
-WAF Manager is a minimalist native iOS application for managing cloud web application firewalls.
+WAF Manager is a minimalist, unofficial native iOS
+application for managing Imperva Cloud WAF.
 
-Imperva Cloud WAF is the initial supported provider.
+The application exclusively supports Imperva Cloud WAF.
+
+Do not introduce abstractions intended to support
+additional WAF providers.
+
+Prioritize simplicity, security, reliability,
+maintainability and operational usability.
 
 ## Technology
 
@@ -16,35 +23,103 @@ Imperva Cloud WAF is the initial supported provider.
 - Use UserDefaults for non-sensitive preferences.
 - Use Swift Testing for unit tests.
 - Use XCTest for UI tests.
-- Do not introduce third-party dependencies without approval.
+- Do not introduce third-party dependencies without
+  approval.
 
 ## Architecture
 
 - Separate views, models, services and API clients.
 - Keep business logic outside SwiftUI views.
-- Centralize API communication.
+- Centralize Imperva API communication.
 - Centralize credential management.
 - Use dependency injection to support unit testing.
 - Use async/await for asynchronous operations.
 - Avoid unnecessary abstraction and complexity.
+- Do not introduce generic WAF provider interfaces.
+- Use Imperva-specific API models and terminology.
+- Create reusable components when functionality is
+  shared across application screens.
+
+## Imperva API Integration
+
+- Use documented Imperva Cloud WAF APIs.
+- Do not invent undocumented API endpoints.
+- Verify endpoint paths, HTTP methods, parameters,
+  authentication and response structures against
+  official Imperva documentation.
+- Handle API pagination.
+- Handle HTTP and application-level API errors.
+- Respect documented API rate limits.
+- Centralize API authentication.
+- Use the active connection for application API calls.
+- Allow explicitly selected credentials for connection
+  testing without changing the active connection.
+- Do not automatically retry configuration-changing
+  requests without determining their outcome.
+- Verify successful configuration changes by reading
+  back the resulting configuration.
+
+## Credential Management
+
+- Assign each configured connection a unique UUID.
+- Store connection names and identifiers in UserDefaults.
+- Store API IDs and API keys in the iOS Keychain.
+- Store the active connection UUID in UserDefaults.
+- Display API IDs in the user interface.
+- Never display an existing API key, including in a
+  masked or prepopulated field.
+- Use SecureField when entering new API keys.
+- Make credential replacement an explicit action.
+- Validate replacement credentials before overwriting
+  existing credentials.
+- Require confirmation before deleting credentials.
+- Never hardcode credentials.
+
+## Active Connection Management
+
+- Allow no more than one active connection.
+- Automatically activate a connection when it is the
+  only configured connection.
+- Preserve the active connection when additional
+  connections are added.
+- Allow explicit activation from both the API Keys
+  list and individual management screens.
+- Selecting Accounts activates the selected
+  connection and navigates to its accounts.
+- Managing or testing a connection must not activate it.
+- Restore the active connection on application startup.
+- When deleting the active connection, automatically
+  activate the remaining connection if only one exists.
+- When deleting the active connection and multiple
+  connections remain, clear the active selection.
+- When no connections exist, clear the active selection.
+- Reset account and site navigation when the active
+  connection changes.
+- Clear data associated with the previous connection.
+- Cancel outstanding requests where possible.
+- Discard responses associated with a previous
+  connection or credential generation.
 
 ## Security Requirements
 
-- Never hardcode credentials.
 - Never store API keys in UserDefaults.
-- Store API IDs and API keys in the iOS Keychain.
-- Use device-only Keychain accessibility.
-- Never display an existing API key.
-- Use SecureField when entering new API keys.
-- Never log credentials, request authentication data,
-  or unredacted sensitive responses.
+- Use kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+  for Keychain credential storage.
+- Never log credentials, authentication data or
+  unredacted sensitive responses.
 - Require HTTPS with standard certificate validation.
 - Do not bypass App Transport Security.
+- Do not expose credentials through error messages.
 - Validate all user inputs.
-- Handle HTTP and application-level API errors.
-- Do not invent undocumented API endpoints.
-- Prevent data from one connection appearing under another.
+- Prevent data from one connection appearing under
+  another connection.
 - Never include actual credentials in test fixtures.
+- Do not commit secrets or environment-specific
+  production information.
+- Require explicit confirmation before submitting
+  destructive or security-sensitive changes.
+- Do not treat cancellation of a network request as
+  proof that a server-side change was cancelled.
 
 ## User Interface
 
@@ -54,9 +129,17 @@ Imperva Cloud WAF is the initial supported provider.
 - Maintain a minimalist interface.
 - Support accessibility and Dynamic Type.
 - Use a common navigation banner.
+- Display WAF Manager on the top left.
+- Display API Keys on the top right.
 - WAF Manager links to the active connection's accounts.
 - API Keys links to credential management.
 - Provide clickable navigation breadcrumbs.
+- Display the active connection name in the breadcrumbs
+  when navigating account and site information.
+- Clearly identify the active connection.
+- Provide loading, empty and error states.
+- Do not introduce dashboards or unrelated features
+  unless explicitly requested.
 
 ## Code Quality
 
@@ -67,15 +150,20 @@ Imperva Cloud WAF is the initial supported provider.
 - Keep functions focused on a single responsibility.
 - Handle errors explicitly.
 - Remove unused code and imports.
+- Prefer simple implementations over premature
+  optimization.
 
 ## Testing
 
 - Include unit tests for business logic.
 - Mock network communication.
 - Mock credential storage where appropriate.
-- Test both successful and unsuccessful operations.
+- Test successful and unsuccessful operations.
 - Test active connection state transitions.
-- Test stale response handling after connection changes.
+- Test credential replacement and deletion.
+- Test API pagination.
+- Test stale responses after connection changes.
+- Test HTTP and Imperva application-level errors.
 - Build and test after each implementation milestone.
 
 ## Change Management
@@ -87,3 +175,34 @@ Imperva Cloud WAF is the initial supported provider.
 - Summarize changes and outstanding issues.
 - Do not commit or push changes automatically.
 
+## Project Documentation
+
+The following documents define the application:
+
+- README.md: Project overview and development setup.
+- docs/requirements.md: Functional and security
+  requirements.
+- docs/architecture.md: Application architecture
+  and design decisions.
+- docs/imperva-api-reference.md: Verified Imperva
+  API specifications.
+- docs/roadmap.md: Release scope and milestones.
+
+Before implementing changes:
+
+- Review the applicable project documentation.
+- Identify the requirements being implemented.
+- Ensure the requested functionality is within
+  the current release scope.
+- Report conflicts between requirements,
+  architecture and existing implementation.
+
+After implementing changes:
+
+- Update documentation affected by the changes.
+- Update the implementation status of applicable
+  requirements.
+- Do not mark requirements complete unless they
+  have been implemented and tested.
+- Do not change requirements or expand release
+  scope without approval.

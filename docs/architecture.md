@@ -1,0 +1,250 @@
+# WAF Manager Architecture
+
+See also: [`README.md`](../README.md), [`requirements.md`](requirements.md), [`roadmap.md`](roadmap.md)
+
+## Application Architecture Overview
+
+### Existing (0.1.0-alpha.1)
+
+- Single-target SwiftUI iOS app.
+- UI-first architecture with in-memory state.
+- Connection/business rules centralized in `APIConnectionManager`.
+- Navigation coordinated in `AppRootView` using `NavigationStack` + typed destinations.
+- Account data comes from per-connection mock factories, not network.
+
+### Planned (toward 0.1.0)
+
+- Add persistence boundaries:
+  - Keychain for API credentials.
+  - UserDefaults for connection metadata and active selection.
+- Add Imperva API client layer with validated response mapping.
+- Add explicit network/API error models and loading states.
+
+## Project Directory Structure
+
+### Existing
+
+- `WAFManager/Models`
+  - `APIConnection.swift`
+  - `Account.swift`
+- `WAFManager/Services`
+  - `APIConnectionManager.swift`
+  - `MockConnectionTester.swift`
+- `WAFManager/Components`
+  - `NavigationBanner.swift`
+- `WAFManager/Navigation`
+  - `AppRootView.swift`
+  - `AppDestination.swift`
+- `WAFManager/Views`
+  - `APIKeysListView.swift`
+  - `AddAPIKeyView.swift`
+  - `ManageAPIKeyView.swift`
+  - `ReplaceAPIKeyView.swift`
+  - `AccountsView.swift`
+- `WAFManagerTests`
+  - `WAFManagerTests.swift`
+
+### Planned additions
+
+- Imperva API client and response mappers.
+- Keychain and UserDefaults repositories.
+- Expanded unit/UI test suites.
+
+## SwiftUI Views and Reusable Components
+
+### Existing
+
+- `ContentView` initializes `APIConnectionManager` and hosts `AppRootView`.
+- `NavigationBanner` provides common top navigation and breadcrumb row.
+- `APIKeysListView` renders connections with Accounts/Manage/Make Active actions.
+- `AddAPIKeyView`, `ManageAPIKeyView`, `ReplaceAPIKeyView` provide credential workflows.
+- `AccountsView` displays searchable parent/subaccount hierarchy via `DisclosureGroup`.
+
+### Planned
+
+- Dedicated loading/error view components for network-backed operations.
+
+## Application State Management
+
+### Existing
+
+- `APIConnectionManager` is `@Observable` and `@MainActor`.
+- Core state:
+  - `connections: [APIConnection]`
+  - `activeConnectionID: UUID?`
+  - `accountSessionToken: UUID` (used to reset account UI state on active switch)
+- State is process memory only.
+
+### Planned
+
+- Persist metadata across launches.
+- Introduce repositories for credentials and settings.
+
+## Navigation Architecture
+
+### Existing
+
+- `NavigationStack(path:)` in `AppRootView`.
+- Destinations represented by `AppDestination` enum.
+- Banner actions route globally:
+  - `WAF Manager` -> `.accounts` if active connection exists, else API key list.
+  - `API Keys` -> API key list root.
+
+```mermaid
+flowchart TD
+    A[App Launch] --> B[ContentView]
+    B --> C[AppRootView NavigationStack]
+    C --> D[API Keys List]
+    D -->|Add API Key| E[Add API Key]
+    D -->|Manage| F[Manage API Key]
+    D -->|Accounts| G[Accounts]
+    D -->|Make Active| D
+    F -->|Replace API Key| H[Replace API Key]
+    F -->|Save/Delete| D
+    H -->|Save/Cancel| F
+    E -->|Save/Cancel| D
+    C -->|WAF Manager (active exists)| G
+    C -->|WAF Manager (no active)| D
+    C -->|API Keys| D
+```
+
+## Data Models
+
+### Existing
+
+- `APIConnection`
+  - `id: UUID`
+  - `name: String`
+  - `apiID: String`
+  - `storedAPIKey: String` (in-memory only)
+  - `mockAccounts: [ParentAccount]`
+- `ParentAccount` and `Subaccount`
+  - include IDs, names, and account IDs for hierarchy rendering.
+
+### Planned
+
+- Introduce Imperva API response DTOs and mapping to app models.
+
+## API Connection Management
+
+### Existing
+
+`APIConnectionManager` centralizes connection rules:
+
+- Add/update/delete connections.
+- Replace API key.
+- Determine active connection.
+- Enforce one-active-or-none semantics.
+- Reset account session token when active connection changes.
+
+Unit tests currently verify key transition rules.
+
+### Planned
+
+- Split persistence and network from manager orchestration.
+- Add result-based error propagation for save/replace/delete/test workflows.
+
+## Credential Storage Architecture
+
+### Existing
+
+- Credential entry uses secure input controls in UI (`SecureField`).
+- Existing keys are not displayed.
+- Actual storage is currently in-memory `String` fields.
+
+### Planned
+
+- API IDs/API keys in Keychain.
+- Connection metadata in UserDefaults.
+- Active connection UUID persisted/restored at startup.
+
+```mermaid
+flowchart LR
+    UI[Add/Manage/Replace Views] --> M[APIConnectionManager]
+    M --> MEM[(In-Memory Model State)]
+
+    subgraph Planned
+        M --> KC[(Keychain: API ID + API Key)]
+        M --> UD[(UserDefaults: name, UUID, active UUID)]
+    end
+```
+
+## Imperva API Client Architecture
+
+### Existing
+
+- No Imperva API communication in current source.
+- `MockConnectionTester` only validates non-empty inputs.
+- Accounts are generated by `MockAccountFactory`.
+
+### Planned
+
+- Imperva-specific API client using `URLSession` and `Codable`.
+- Authenticated connection validation.
+- Account/subaccount discovery with pagination.
+- HTTP + application-level error decoding.
+
+## Connection Isolation
+
+### Existing
+
+- Active connection change updates `accountSessionToken`.
+- `AccountsView` resets search and expand/collapse state when token changes.
+- This prevents stale UI state from previous active connection context.
+
+### Planned
+
+- Cancel/discard stale in-flight network requests on active connection switch.
+- Enforce per-connection data cache isolation.
+
+## Error Handling
+
+### Existing
+
+- Input validation prevents empty-field operations in key flows.
+- Mock test actions return simple success/failure message.
+- Basic empty states are present.
+
+### Planned
+
+- Structured domain and transport error types.
+- User-safe error messaging without sensitive values.
+- Retry and outcome verification policies for configuration changes.
+
+## Dependency Injection and Testing
+
+### Existing
+
+- `ConnectionTesting` protocol allows injecting mock connection tester.
+- `AppRootView` accepts injected tester (defaults to mock).
+- `WAFManagerTests` uses Swift Testing to validate connection manager behavior.
+
+```mermaid
+flowchart TD
+    Root[AppRootView] -->|injects| Tester[ConnectionTesting]
+    Root --> Manager[APIConnectionManager]
+    Manager --> Models[APIConnection / Account Models]
+    Tests[WAFManagerTests] --> Manager
+```
+
+### Planned
+
+- Inject persistence adapters and API clients for isolated unit testing.
+
+## Security Boundaries
+
+### Existing boundary
+
+- UI avoids exposing previously stored API keys.
+- Delete operation requires confirmation.
+- Security claims should be interpreted as workflow-level only in alpha.1.
+
+### Planned boundary
+
+- Enforce Keychain-backed secret storage with device-only accessibility.
+- Ensure no secret logging and sanitized errors.
+- Maintain strict per-connection data separation with network-layer controls.
+
+## Architecture Scope Note
+
+This architecture is intentionally Imperva-specific. No provider abstraction layer is planned for 0.1.0.
