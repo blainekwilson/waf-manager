@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+
+# Xcode
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.xcscmblueprint
+*.moved-aside
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Credentials and local configuration
+.env
+.env.*
+*.secret
+Secrets.swift
+Secrets.xcconfig
+
+# Signing assets
+*.p12
+*.mobileprovision
+
+# Test results
+*.xcresult
+
