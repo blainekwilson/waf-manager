@@ -4,36 +4,34 @@ See also: [`README.md`](../README.md), [`requirements.md`](requirements.md), [`r
 
 ## Application Architecture Overview
 
-### Existing (0.1.0-alpha.2)
+### Existing (0.1.0-alpha.3)
 
 - Single-target SwiftUI iOS app.
-- Navigation/UI remains SwiftUI-first with reusable banner and typed destinations.
-- Business rules and connection lifecycle are centralized in `APIConnectionManager`.
-- Connection metadata persistence uses UserDefaults.
-- Credential persistence uses Keychain generic password items.
-- Accounts/subaccounts are still mock data per connection.
+- UI navigation and business logic are separated.
+- `APIConnectionManager` centralizes connection lifecycle, active selection, validation, and account loading.
+- Imperva API communication is centralized in `LiveImpervaClient` and wrapped by `AccountsAPIService`.
+- Credential storage remains in Keychain; connection metadata remains in UserDefaults.
 
-### Planned (toward 0.1.0)
+### Planned (before 0.1.0)
 
-- Add Imperva API client layer with verified endpoint contracts.
-- Add network loading/error state models for API-backed screens.
-- Add request cancellation/discard flow for stale active-connection requests.
+- Additional hardening for partial-result UX and broader retry diagnostics.
+- Expanded edge-case integration coverage.
 
-## Project Directory Structure
-
-### Existing
+## Project Structure
 
 - `WAFManager/Models`
   - `APIConnection.swift`
   - `Account.swift`
   - `ConnectionMetadata.swift`
+  - `ImpervaAPIModels.swift`
 - `WAFManager/Services`
   - `APIConnectionManager.swift`
   - `CredentialStorage.swift`
   - `ConnectionMetadataStore.swift`
+  - `ImpervaClient.swift`
+  - `AccountsAPIService.swift`
   - `AppEnvironment.swift`
   - `InMemoryStores.swift`
-  - `MockConnectionTester.swift`
 - `WAFManager/Components`
   - `NavigationBanner.swift`
 - `WAFManager/Navigation`
@@ -45,56 +43,8 @@ See also: [`README.md`](../README.md), [`requirements.md`](requirements.md), [`r
   - `ManageAPIKeyView.swift`
   - `ReplaceAPIKeyView.swift`
   - `AccountsView.swift`
-- `WAFManagerTests`
-  - `WAFManagerTests.swift`
-- `WAFManagerUITests`
-  - `WAFManagerUITests.swift`
 
-### Planned additions
-
-- Imperva API client and response mappers.
-- Network request invalidation and response-gating utilities.
-
-## SwiftUI Views and Reusable Components
-
-### Existing
-
-- `ContentView` initializes `APIConnectionManager` via `AppEnvironment`.
-- `NavigationBanner` provides common top navigation + breadcrumb row.
-- `APIKeysListView` renders connections with Accounts/Manage/Make Active actions.
-- `AddAPIKeyView`, `ManageAPIKeyView`, `ReplaceAPIKeyView` handle credential workflows.
-- `AccountsView` displays searchable parent/subaccount hierarchy via `DisclosureGroup`.
-
-### Planned
-
-- Dedicated loading/error view components for API-backed operations.
-
-## Application State Management
-
-### Existing
-
-- `APIConnectionManager` is `@Observable` and `@MainActor`.
-- Core state:
-  - `connections: [APIConnection]`
-  - `activeConnectionID: UUID?`
-  - `accountSessionToken: UUID`
-  - `startupErrorMessage: String?`
-- On startup, manager loads metadata, checks credential availability, reconciles active selection, and persists active state.
-
-### Planned
-
-- Persist per-connection API-derived account caches with explicit invalidation strategy.
-
-## Navigation Architecture
-
-### Existing
-
-- `NavigationStack(path:)` in `AppRootView`.
-- Destinations represented by `AppDestination` enum.
-- Banner actions route globally:
-  - `WAF Manager` -> `.accounts` if usable active connection exists.
-  - `WAF Manager` -> API key list when no usable active connection exists.
-  - `API Keys` -> API key list root.
+## Navigation
 
 ```mermaid
 flowchart TD
@@ -104,155 +54,70 @@ flowchart TD
     D -->|Add API Key| E[Add API Key]
     D -->|Manage| F[Manage API Key]
     D -->|Accounts| G[Accounts]
-    D -->|Make Active| D
     F -->|Replace API Key| H[Replace API Key]
+    E -->|Save/Cancel| D
     F -->|Save/Delete| D
     H -->|Save/Cancel| F
-    E -->|Save/Cancel| D
-    C -->|WAF Manager (usable active)| G
-    C -->|WAF Manager (no usable active)| D
+    C -->|WAF Manager| G
     C -->|API Keys| D
 ```
 
-## Data Models
+## State Management
 
-### Existing
+`APIConnectionManager` (`@Observable`, `@MainActor`) owns:
 
-- `ConnectionMetadata`
-  - `id: UUID`
-  - `name: String`
-  - Codable model saved in UserDefaults.
-- `APICredentials`
-  - `apiID: String`
-  - `apiKey: String`
-  - Stored in Keychain and redacted debug description.
-- `APIConnection`
-  - `id: UUID`
-  - `name: String`
-  - `apiID: String` (display value)
-  - `credentialAvailability: CredentialAvailability`
-  - `mockAccounts: [ParentAccount]`
+- `connections`
+- `activeConnectionID`
+- `accountSessionToken`
+- account loading/error/partial state
+- startup and operation-level sanitized errors
 
-### Planned
+Core responsibilities:
 
-- Imperva API response DTOs and mappers.
+- startup restoration and reconciliation
+- active connection rules
+- credential add/update/replace/delete workflows
+- live connection validation hooks
+- account refresh and stale-response rejection
 
-## API Connection Management
+## Imperva API Integration
 
-### Existing
+`LiveImpervaClient` responsibilities:
 
-`APIConnectionManager` centralizes:
+- build authenticated requests to `https://my.imperva.com`
+- enforce HTTPS and expected host
+- block redirects
+- decode success and application-level error envelopes
+- map HTTP, transport, timeout, TLS, rate-limit, and cancellation failures
+- paginate `/accounts/list` and `/accounts/listSubAccounts`
 
-- Startup restoration/reconciliation.
-- Add/update/delete connection workflows.
-- API key replacement via secure update flow.
-- Active selection rules and persistence.
-- Credential availability checks and sanitized failures.
-- Account session invalidation token updates.
+`AccountsAPIService` transforms API discovery output into UI hierarchy models.
 
-### Planned
-
-- Add request invalidation hooks for network-backed operations.
-- Add API-specific retry and outcome verification policies.
-
-## Credential Storage Architecture
-
-### Existing
-
-- `KeychainCredentialStore` implements `CredentialStoring`.
-- Generic password items are keyed by:
-  - `kSecAttrService = com.blainekwilson.WAFManager.credentials` (or test namespace)
-  - `kSecAttrAccount = connection UUID`
-- Accessibility is `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`.
-- Sync is disabled (`kSecAttrSynchronizable = false`).
-- `UserDefaultsConnectionMetadataStore` stores:
-  - connection metadata collection
-  - active connection UUID
+## Credential and Metadata Storage
 
 ```mermaid
 flowchart LR
-    UI[Add/Manage/Replace Views] --> M[APIConnectionManager]
-    M --> KC[(Keychain: API ID + API Key)]
-    M --> UD[(UserDefaults: name + UUID + active UUID)]
-    M --> MEM[(Observable UI State)]
+    UI[Views] --> M[APIConnectionManager]
+    M --> K[(Keychain API ID + API Key)]
+    M --> U[(UserDefaults metadata + active UUID)]
+    M --> A[AccountsAPIService]
+    A --> C[LiveImpervaClient]
 ```
 
-### Planned
-
-- Live credential validation against Imperva API during add/replace.
-
-## Imperva API Client Architecture
-
-### Existing
-
-- No Imperva API communication in current source.
-- Connection test actions display explicit alpha.3 informational messaging.
-- Accounts are generated by `MockAccountFactory`.
-
-### Planned
-
-- Imperva-specific API client using `URLSession` and `Codable`.
-- Authenticated connection validation.
-- Account/subaccount discovery with pagination.
-- HTTP + application-level error decoding.
+- Keychain uses generic password entries keyed by connection UUID.
+- UserDefaults stores only non-sensitive metadata and active connection ID.
+- Views never access Keychain/UserDefaults directly.
 
 ## Connection Isolation
 
-### Existing
+- Active connection changes invalidate account session token.
+- Manager clears previous account data immediately.
+- Async results are checked before applying to prevent stale response overwrite.
+- Credentials for inactive test operations do not alter active connection state.
 
-- Active connection changes refresh `accountSessionToken`.
-- `AccountsView` resets search + expand/collapse state when token changes.
-- Replacing active credentials also invalidates account session state.
+## Error Handling and Security Boundaries
 
-### Planned
-
-- Cancel/discard stale in-flight network requests on active connection switch.
-- Enforce per-connection API cache isolation.
-
-## Error Handling
-
-### Existing
-
-- Storage/service errors are converted to sanitized user-facing messages.
-- Missing/temporarily unavailable credentials are represented explicitly.
-- No credential values are included in error text.
-
-### Planned
-
-- Structured transport/API error mapping once networking is introduced.
-
-## Dependency Injection and Testing
-
-### Existing
-
-- Protocol-based storage boundaries:
-  - `CredentialStoring`
-  - `ConnectionMetadataStoring`
-- In-memory store implementations support isolated unit tests.
-- UI tests use suite-scoped launch environment isolation.
-
-```mermaid
-flowchart TD
-    Root[ContentView/AppEnvironment] --> Manager[APIConnectionManager]
-    Manager --> Meta[ConnectionMetadataStoring]
-    Manager --> Cred[CredentialStoring]
-    Tests[WAFManagerTests] --> InMemory[InMemory Stores]
-    UITests[WAFManagerUITests] --> Env[Launch Environment Isolation]
-```
-
-## Security Boundaries
-
-### Existing boundary
-
-- Existing API keys are never rendered in SwiftUI fields.
-- API key input uses `SecureField`.
-- Credentials are persisted only in Keychain; metadata only in UserDefaults.
-- Delete operation requires confirmation.
-
-### Planned boundary
-
-- Live transport security and API error-hardening for Imperva API client.
-
-## Architecture Scope Note
-
-This architecture is intentionally Imperva-specific. No provider abstraction layer is planned for 0.1.0.
+- Errors are categorized (`ImpervaError`, connection manager errors) and sanitized for UI.
+- No API key values are surfaced in UI errors or diagnostics.
+- Existing API keys are never rendered back into visible fields.
+- App remains Imperva-specific by design; no multi-provider abstraction is introduced.

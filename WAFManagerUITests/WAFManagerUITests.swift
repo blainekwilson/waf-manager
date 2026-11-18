@@ -50,6 +50,9 @@ final class WAFManagerUITests: XCTestCase {
         keyField.tap()
         keyField.typeText(apiKey)
 
+        app.buttons["add.test"].tap()
+        XCTAssertTrue(app.staticTexts["Connection successful."].waitForExistence(timeout: 3))
+
         app.buttons["add.save"].tap()
     }
 

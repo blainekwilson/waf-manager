@@ -12,6 +12,9 @@ struct ReplaceAPIKeyView: View {
     @State private var newAPIKey = ""
     @State private var testMessage: String?
     @State private var errorMessage: String?
+    @State private var validatedAPIKey: String?
+    @State private var isTesting = false
+    @State private var isSaving = false
 
     private var connection: APIConnection? {
         manager.connection(withID: connectionID)
@@ -42,32 +45,62 @@ struct ReplaceAPIKeyView: View {
                 }
 
                 Section("Replacement") {
-                    SecureField("Replacement API Key", text: $newAPIKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("replace.apiKey")
+                    APIKeyField(
+                        title: "Replacement API Key",
+                        apiKey: $newAPIKey
+                    )
+                    .accessibilityIdentifier("replace.apiKey")
                 }
 
                 Section("Actions") {
                     Button("Test Connection") {
-                        testMessage = "Live connection testing will be available in 0.1.0-alpha.3."
+                        guard !isTesting else { return }
+                        isTesting = true
+                        errorMessage = nil
+                        testMessage = "Testing connection..."
+
+                        Task {
+                            let result = await manager.validateReplacementAPIKey(connectionID: connectionID, apiKey: newAPIKey)
+                            await MainActor.run {
+                                switch result {
+                                case .success:
+                                    validatedAPIKey = newAPIKey
+                                    testMessage = "Connection successful."
+                                case .failure(let error):
+                                    validatedAPIKey = nil
+                                    testMessage = nil
+                                    errorMessage = error.localizedDescription
+                                }
+                                isTesting = false
+                            }
+                        }
                     }
-                    .disabled(!isValid)
+                    .disabled(!isValid || isTesting || isSaving)
                     .accessibilityIdentifier("replace.test")
 
                     Button("Save") {
+                        guard validatedAPIKey == newAPIKey else {
+                            errorMessage = "Please test this replacement API key before saving."
+                            return
+                        }
+
+                        isSaving = true
                         do {
                             try manager.replaceAPIKey(id: connectionID, newAPIKey: newAPIKey)
+                            validatedAPIKey = nil
                             newAPIKey = ""
+                            isSaving = false
                             dismiss()
                         } catch {
+                            isSaving = false
                             errorMessage = error.localizedDescription
                         }
                     }
-                    .disabled(!isValid)
+                    .disabled(!isValid || isTesting || isSaving)
                     .accessibilityIdentifier("replace.save")
 
                     Button("Cancel") {
+                        validatedAPIKey = nil
                         newAPIKey = ""
                         dismiss()
                     }
@@ -94,7 +127,12 @@ struct ReplaceAPIKeyView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .onChange(of: newAPIKey) {
+            validatedAPIKey = nil
+            testMessage = nil
+        }
         .onDisappear {
+            validatedAPIKey = nil
             newAPIKey = ""
         }
     }

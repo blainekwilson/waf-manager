@@ -14,7 +14,7 @@ struct AccountsView: View {
     }
 
     private var filteredAccounts: [ParentAccount] {
-        guard let accounts = manager.activeConnection?.mockAccounts else { return [] }
+        let accounts = manager.activeConnectionAccounts
 
         let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedSearch.isEmpty {
@@ -66,6 +66,38 @@ struct AccountsView: View {
                     .padding(.horizontal)
 
                 List {
+                    if manager.isLoadingAccounts {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Loading accounts...")
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityIdentifier("accounts.loading")
+                    }
+
+                    if let accountLoadInfoMessage = manager.accountLoadInfoMessage {
+                        Text(accountLoadInfoMessage)
+                            .foregroundStyle(.orange)
+                    }
+
+                    if let accountLoadErrorMessage = manager.accountLoadErrorMessage {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(accountLoadErrorMessage)
+                                .foregroundStyle(.red)
+                            Button("Retry") {
+                                manager.refreshAccounts()
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("accounts.retry")
+                        }
+                    }
+
+                    if !manager.isLoadingAccounts && filteredAccounts.isEmpty && manager.accountLoadErrorMessage == nil {
+                        Text("No accounts available for this connection.")
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("accounts.empty")
+                    }
+
                     ForEach(filteredAccounts) { parent in
                         DisclosureGroup(
                             isExpanded: Binding(
@@ -100,9 +132,15 @@ struct AccountsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .refreshable {
+                    manager.refreshAccounts()
+                }
             }
         }
         .navigationBarBackButtonHidden(true)
+        .task(id: manager.activeConnectionID) {
+            manager.loadAccountsIfNeeded()
+        }
         .onChange(of: manager.accountSessionToken) {
             // Reset account-specific UI state when active connection changes.
             searchText = ""

@@ -29,18 +29,31 @@ enum ConnectionManagerError: Error, LocalizedError {
 final class APIConnectionManager {
     private let metadataStore: ConnectionMetadataStoring
     private let credentialStore: CredentialStoring
+    private let accountsService: AccountsAPIServicing
 
     private(set) var connections: [APIConnection] = []
     private(set) var activeConnectionID: UUID?
     private(set) var accountSessionToken = UUID()
     private(set) var startupErrorMessage: String?
+    private(set) var activeConnectionAccounts: [ParentAccount] = []
+    private(set) var isLoadingAccounts = false
+    private(set) var accountLoadErrorMessage: String?
+    private(set) var accountLoadInfoMessage: String?
+    private(set) var hasLoadedAccounts = false
+
+    private var accountLoadTask: Task<Void, Never>?
+    private var accountOperationID: UUID?
+    private var credentialGeneration: [UUID: Int] = [:]
+    private var lastLoadedConnectionID: UUID?
 
     init(
         metadataStore: ConnectionMetadataStoring,
-        credentialStore: CredentialStoring
+        credentialStore: CredentialStoring,
+        accountsService: AccountsAPIServicing
     ) {
         self.metadataStore = metadataStore
         self.credentialStore = credentialStore
+        self.accountsService = accountsService
         restoreState()
     }
 
@@ -80,7 +93,7 @@ final class APIConnectionManager {
         let connection = APIConnection(
             name: trimmedName,
             apiID: trimmedAPIID,
-            mockAccounts: MockAccountFactory.accounts(for: trimmedName, seedIndex: connections.count)
+            mockAccounts: []
         )
 
         do {
@@ -96,6 +109,7 @@ final class APIConnectionManager {
         let previousActiveID = activeConnectionID
 
         connections.append(connection)
+        credentialGeneration[connection.id] = 0
         applyActiveConnectionRulesAfterMutation()
 
         do {
@@ -134,7 +148,9 @@ final class APIConnectionManager {
             try credentialStore.updateCredentials(updated, for: id)
             connections[index].credentialAvailability = .available
             if activeConnectionID == id {
+                incrementCredentialGeneration(for: id)
                 accountSessionToken = UUID()
+                clearAccountData()
             }
         } catch CredentialStoreError.credentialNotFound {
             connections[index].credentialAvailability = .missing
@@ -184,7 +200,10 @@ final class APIConnectionManager {
 
         connections[index].credentialAvailability = .available
         if activeConnectionID == id {
+            incrementCredentialGeneration(for: id)
             accountSessionToken = UUID()
+            clearAccountData()
+            loadAccountsIfNeeded()
         }
     }
 
@@ -194,8 +213,10 @@ final class APIConnectionManager {
         guard connection.credentialAvailability == .available else { return false }
 
         if activeConnectionID != id {
+            accountLoadTask?.cancel()
             activeConnectionID = id
             accountSessionToken = UUID()
+            clearAccountData()
             persistActiveConnection()
         }
 
@@ -219,9 +240,76 @@ final class APIConnectionManager {
             activeConnectionID = previousActiveID
             throw error
         }
+        credentialGeneration.removeValue(forKey: id)
         if previousActiveID == id {
+            accountLoadTask?.cancel()
             accountSessionToken = UUID()
+            clearAccountData()
         }
+    }
+
+    func validateCredentials(apiID: String, apiKey: String) async -> Result<Void, ImpervaError> {
+        await accountsService.validate(apiID: apiID, apiKey: apiKey)
+    }
+
+    func validateStoredConnection(_ id: UUID) async -> Result<Void, ImpervaError> {
+        do {
+            let credentials = try credentialStore.credentials(for: id)
+            return await accountsService.validate(apiID: credentials.apiID, apiKey: credentials.apiKey)
+        } catch CredentialStoreError.credentialNotFound {
+            return .failure(.missingCredentials)
+        } catch CredentialStoreError.temporarilyUnavailable {
+            return .failure(.keychainUnavailable)
+        } catch {
+            return .failure(.missingCredentials)
+        }
+    }
+
+    func validateUpdatedAPIID(connectionID: UUID, apiID: String) async -> Result<Void, ImpervaError> {
+        do {
+            let credentials = try credentialStore.credentials(for: connectionID)
+            return await accountsService.validate(apiID: apiID, apiKey: credentials.apiKey)
+        } catch CredentialStoreError.credentialNotFound {
+            return .failure(.missingCredentials)
+        } catch CredentialStoreError.temporarilyUnavailable {
+            return .failure(.keychainUnavailable)
+        } catch {
+            return .failure(.missingCredentials)
+        }
+    }
+
+    func validateReplacementAPIKey(connectionID: UUID, apiKey: String) async -> Result<Void, ImpervaError> {
+        do {
+            let credentials = try credentialStore.credentials(for: connectionID)
+            return await accountsService.validate(apiID: credentials.apiID, apiKey: apiKey)
+        } catch CredentialStoreError.credentialNotFound {
+            return .failure(.missingCredentials)
+        } catch CredentialStoreError.temporarilyUnavailable {
+            return .failure(.keychainUnavailable)
+        } catch {
+            return .failure(.missingCredentials)
+        }
+    }
+
+    func loadAccountsIfNeeded() {
+        guard hasUsableActiveConnection else {
+            clearAccountData()
+            return
+        }
+
+        if hasLoadedAccounts && lastLoadedConnectionID == activeConnectionID {
+            return
+        }
+
+        startAccountLoad(forceRefresh: false)
+    }
+
+    func refreshAccounts() {
+        guard hasUsableActiveConnection else {
+            clearAccountData()
+            return
+        }
+        startAccountLoad(forceRefresh: true)
     }
 
     func refreshCredentialStatus(for connectionID: UUID) {
@@ -274,8 +362,11 @@ final class APIConnectionManager {
                     name: metadata.name,
                     apiID: displayAPIID,
                     credentialAvailability: credentialState,
-                    mockAccounts: MockAccountFactory.accounts(for: metadata.name, seedIndex: seedIndex(for: metadata.id))
+                    mockAccounts: []
                 )
+            }
+            for connection in connections {
+                credentialGeneration[connection.id] = 0
             }
         } catch {
             startupErrorMessage = ConnectionManagerError.metadataStoreFailure.localizedDescription
@@ -328,6 +419,102 @@ final class APIConnectionManager {
         self.activeConnectionID = nil
     }
 
+    private func startAccountLoad(forceRefresh: Bool) {
+        guard let activeConnectionID,
+              let activeConnection = connection(withID: activeConnectionID),
+              activeConnection.credentialAvailability == .available else {
+            clearAccountData()
+            return
+        }
+
+        if isLoadingAccounts && !forceRefresh {
+            return
+        }
+
+        let generation = credentialGeneration[activeConnectionID] ?? 0
+        let operationID = UUID()
+        accountOperationID = operationID
+        accountLoadTask?.cancel()
+        isLoadingAccounts = true
+        accountLoadErrorMessage = nil
+
+        accountLoadTask = Task { [weak self] in
+            guard let self else { return }
+
+            do {
+                let credentials = try self.credentialStore.credentials(for: activeConnectionID)
+                try Task.checkCancellation()
+
+                let result = await self.accountsService.fetchAccountHierarchy(apiID: credentials.apiID, apiKey: credentials.apiKey)
+                try Task.checkCancellation()
+
+                guard self.shouldApplyAccountLoad(
+                    connectionID: activeConnectionID,
+                    generation: generation,
+                    operationID: operationID
+                ) else {
+                    return
+                }
+
+                switch result {
+                case .success(let payload):
+                    self.activeConnectionAccounts = payload.accounts
+                    self.hasLoadedAccounts = true
+                    self.lastLoadedConnectionID = activeConnectionID
+                    self.accountLoadErrorMessage = nil
+                    self.accountLoadInfoMessage = payload.partialMessage
+                case .failure(let error):
+                    self.accountLoadErrorMessage = error.localizedDescription
+                    self.accountLoadInfoMessage = nil
+                    if !self.hasLoadedAccounts || self.lastLoadedConnectionID != activeConnectionID {
+                        self.activeConnectionAccounts = []
+                    }
+                }
+                self.isLoadingAccounts = false
+            } catch CredentialStoreError.credentialNotFound {
+                guard self.shouldApplyAccountLoad(connectionID: activeConnectionID, generation: generation, operationID: operationID) else {
+                    return
+                }
+                self.isLoadingAccounts = false
+                self.accountLoadErrorMessage = ImpervaError.missingCredentials.localizedDescription
+                self.activeConnectionAccounts = []
+            } catch CredentialStoreError.temporarilyUnavailable {
+                guard self.shouldApplyAccountLoad(connectionID: activeConnectionID, generation: generation, operationID: operationID) else {
+                    return
+                }
+                self.isLoadingAccounts = false
+                self.accountLoadErrorMessage = ImpervaError.keychainUnavailable.localizedDescription
+                self.activeConnectionAccounts = []
+            } catch {
+                guard self.shouldApplyAccountLoad(connectionID: activeConnectionID, generation: generation, operationID: operationID) else {
+                    return
+                }
+                self.isLoadingAccounts = false
+                self.accountLoadErrorMessage = ImpervaError.cancelled.localizedDescription
+            }
+        }
+    }
+
+    private func shouldApplyAccountLoad(connectionID: UUID, generation: Int, operationID: UUID) -> Bool {
+        guard activeConnectionID == connectionID else { return false }
+        guard credentialGeneration[connectionID] == generation else { return false }
+        guard accountOperationID == operationID else { return false }
+        return true
+    }
+
+    private func clearAccountData() {
+        activeConnectionAccounts = []
+        accountLoadErrorMessage = nil
+        accountLoadInfoMessage = nil
+        isLoadingAccounts = false
+        hasLoadedAccounts = false
+        lastLoadedConnectionID = nil
+    }
+
+    private func incrementCredentialGeneration(for connectionID: UUID) {
+        credentialGeneration[connectionID, default: 0] += 1
+    }
+
     private func persistCurrentMetadata() throws {
         let metadata = connections.map {
             ConnectionMetadata(id: $0.id, name: $0.name)
@@ -348,77 +535,4 @@ final class APIConnectionManager {
         }
     }
 
-    private func seedIndex(for id: UUID) -> Int {
-        abs(id.hashValue)
-    }
-}
-
-enum MockAccountFactory {
-    private static let templates: [[ParentAccount]] = [
-        [
-            ParentAccount(
-                name: "North America",
-                accountID: "PA-1001",
-                subaccounts: [
-                    Subaccount(name: "NA Production", accountID: "SA-1101"),
-                    Subaccount(name: "NA Staging", accountID: "SA-1102")
-                ]
-            ),
-            ParentAccount(
-                name: "Europe",
-                accountID: "PA-1002",
-                subaccounts: [
-                    Subaccount(name: "EU Production", accountID: "SA-1201"),
-                    Subaccount(name: "EU QA", accountID: "SA-1202")
-                ]
-            )
-        ],
-        [
-            ParentAccount(
-                name: "Retail Group",
-                accountID: "PA-2001",
-                subaccounts: [
-                    Subaccount(name: "Retail US", accountID: "SA-2101"),
-                    Subaccount(name: "Retail EU", accountID: "SA-2102")
-                ]
-            ),
-            ParentAccount(
-                name: "Media Group",
-                accountID: "PA-2002",
-                subaccounts: [
-                    Subaccount(name: "Media Primary", accountID: "SA-2201"),
-                    Subaccount(name: "Media Sandbox", accountID: "SA-2202")
-                ]
-            )
-        ],
-        [
-            ParentAccount(
-                name: "Enterprise Core",
-                accountID: "PA-3001",
-                subaccounts: [
-                    Subaccount(name: "Core Edge", accountID: "SA-3101"),
-                    Subaccount(name: "Core Internal", accountID: "SA-3102")
-                ]
-            ),
-            ParentAccount(
-                name: "Acquisitions",
-                accountID: "PA-3002",
-                subaccounts: [
-                    Subaccount(name: "Acq East", accountID: "SA-3201"),
-                    Subaccount(name: "Acq West", accountID: "SA-3202")
-                ]
-            )
-        ]
-    ]
-
-    static func accounts(for connectionName: String, seedIndex: Int) -> [ParentAccount] {
-        let template = templates[seedIndex % templates.count]
-        return template.map { parent in
-            ParentAccount(
-                name: "\(connectionName) - \(parent.name)",
-                accountID: parent.accountID,
-                subaccounts: parent.subaccounts
-            )
-        }
-    }
 }

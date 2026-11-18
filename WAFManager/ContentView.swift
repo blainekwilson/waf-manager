@@ -20,7 +20,8 @@ struct ContentView: View {
     let credentialStore = InMemoryCredentialStore()
     let manager = APIConnectionManager(
         metadataStore: metadataStore,
-        credentialStore: credentialStore
+        credentialStore: credentialStore,
+        accountsService: AccountsAPIService(client: FixtureImpervaClient())
     )
 
     _ = try? manager.addConnection(name: "Preview Connection", apiID: "preview-id", apiKey: "preview-key")

@@ -68,6 +68,9 @@ struct AppRootView: View {
                         // The add view presents the sanitized error state.
                     }
                 },
+                onTestConnection: { apiID, apiKey in
+                    await manager.validateCredentials(apiID: apiID, apiKey: apiKey)
+                },
                 onSelectDestination: navigate(to:),
                 onWAFManagerTap: navigateWAFManager,
                 onAPIKeysTap: navigateAPIKeys

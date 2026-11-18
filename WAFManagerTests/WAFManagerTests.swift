@@ -18,7 +18,8 @@ struct WAFManagerTests {
     ) -> APIConnectionManager {
         APIConnectionManager(
             metadataStore: metadataStore ?? InMemoryConnectionMetadataStore(),
-            credentialStore: credentialStore ?? InMemoryCredentialStore()
+            credentialStore: credentialStore ?? InMemoryCredentialStore(),
+            accountsService: AccountsAPIService(client: FixtureImpervaClient())
         )
     }
 

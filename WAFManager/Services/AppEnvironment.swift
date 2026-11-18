@@ -17,13 +17,15 @@ struct AppEnvironment {
 
             return APIConnectionManager(
                 metadataStore: metadataStore,
-                credentialStore: credentialStore
+                credentialStore: credentialStore,
+                accountsService: AccountsAPIService(client: FixtureImpervaClient())
             )
         }
 
         return APIConnectionManager(
             metadataStore: UserDefaultsConnectionMetadataStore(),
-            credentialStore: KeychainCredentialStore()
+            credentialStore: KeychainCredentialStore(),
+            accountsService: AccountsAPIService(client: LiveImpervaClient())
         )
     }
 }

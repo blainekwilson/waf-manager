@@ -15,6 +15,9 @@ struct ManageAPIKeyView: View {
     @State private var testMessage: String?
     @State private var errorMessage: String?
     @State private var showDeleteAlert = false
+    @State private var isTesting = false
+    @State private var isSaving = false
+    @State private var validatedAPIID: String?
 
     private var connection: APIConnection? {
         manager.connection(withID: connectionID)
@@ -64,8 +67,28 @@ struct ManageAPIKeyView: View {
                     .accessibilityIdentifier("manage.replace")
 
                     Button("Test Connection") {
-                        testMessage = "Live connection testing will be available in 0.1.0-alpha.3."
+                        guard !isTesting else { return }
+                        isTesting = true
+                        testMessage = "Testing connection..."
+                        errorMessage = nil
+
+                        Task {
+                            let result = await manager.validateStoredConnection(connectionID)
+                            await MainActor.run {
+                                switch result {
+                                case .success:
+                                    validatedAPIID = apiID
+                                    testMessage = "Connection successful."
+                                case .failure(let error):
+                                    validatedAPIID = nil
+                                    testMessage = nil
+                                    errorMessage = error.localizedDescription
+                                }
+                                isTesting = false
+                            }
+                        }
                     }
+                    .disabled(isTesting || isSaving)
                     .accessibilityIdentifier("manage.test")
 
                     if !isActive {
@@ -76,13 +99,40 @@ struct ManageAPIKeyView: View {
                     }
 
                     Button("Save") {
-                        do {
-                            try manager.updateConnection(id: connectionID, name: name, apiID: apiID)
-                            dismiss()
-                        } catch {
-                            errorMessage = error.localizedDescription
+                        guard !isSaving else { return }
+                        isSaving = true
+                        errorMessage = nil
+
+                        Task {
+                            let needsValidation = apiID != connection?.apiID
+                            if needsValidation {
+                                let result = await manager.validateUpdatedAPIID(connectionID: connectionID, apiID: apiID)
+                                if case .failure(let error) = result {
+                                    await MainActor.run {
+                                        isSaving = false
+                                        validatedAPIID = nil
+                                        errorMessage = error.localizedDescription
+                                    }
+                                    return
+                                }
+                                await MainActor.run {
+                                    validatedAPIID = apiID
+                                }
+                            }
+
+                            await MainActor.run {
+                                do {
+                                    try manager.updateConnection(id: connectionID, name: name, apiID: apiID)
+                                    isSaving = false
+                                    dismiss()
+                                } catch {
+                                    isSaving = false
+                                    errorMessage = error.localizedDescription
+                                }
+                            }
                         }
                     }
+                    .disabled(isSaving || isTesting)
                     .accessibilityIdentifier("manage.save")
 
                     Button("Delete API Key", role: .destructive) {
@@ -110,6 +160,13 @@ struct ManageAPIKeyView: View {
             guard let connection else { return }
             name = connection.name
             apiID = connection.apiID
+            validatedAPIID = apiID
+        }
+        .onChange(of: apiID) {
+            if apiID != connection?.apiID {
+                validatedAPIID = nil
+            }
+            testMessage = nil
         }
         .alert("Delete API Key", isPresented: $showDeleteAlert) {
             Button("Delete", role: .destructive) {

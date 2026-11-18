@@ -15,7 +15,7 @@ Status: **Completed**
 
 ## 0.1.0-alpha.2
 
-Status: **In progress (implemented in current workspace)**
+Status: **Completed**
 
 - Keychain integration.
 - Persistent connection metadata.
@@ -24,24 +24,24 @@ Status: **In progress (implemented in current workspace)**
 
 ## 0.1.0-alpha.3
 
-Status: **Planned**
+Status: **Implemented (hardening in progress)**
 
-- Imperva API client.
-- Connection validation.
-- Live account and subaccount discovery.
-- Pagination.
-- API error handling.
-- Connection isolation.
+- Imperva API client for account operations.
+- Live connection validation.
+- Live account/subaccount discovery.
+- Pagination for account list endpoints.
+- HTTP + Imperva application-level error handling.
+- Connection isolation and stale response protections.
+- Fixture-backed automated testing path (no live credentials in tests).
 
 ## 0.1.0
 
 Status: **Planned**
 
-- Integration testing.
-- UI testing hardening.
-- Security review.
+- Additional edge-case integration tests.
+- UI test hardening for account loading and refresh scenarios.
+- Security review and release-readiness pass.
 - Documentation finalization.
-- First functional release.
 
 ## 0.2.0
 
