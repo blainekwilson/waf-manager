@@ -1,108 +1,86 @@
 # WAF Manager
 
-WAF Manager is an unofficial, minimalist native iOS application for managing **Imperva Cloud WAF** connections and browsing account hierarchy data.
+WAF Manager is an unofficial, minimalist native iOS application for managing Imperva Cloud WAF connections and browsing account and site data.
 
-> This project is independent and is **not affiliated with, endorsed by, or sponsored by Imperva**.
+> This project is independent and is not affiliated with, endorsed by, or sponsored by Imperva.
 
 ## Overview
 
-WAF Manager currently focuses on a simple operator workflow:
+WAF Manager focuses on a simple operator workflow:
 
 - Manage multiple Imperva API connections.
-- Select one active connection.
-- Navigate to account and subaccount listings for the active connection.
-
-The current codebase delivers UI + persistent credential management milestones with mock account data and no production Imperva API communication.
-
-## Project Objectives
-
-- Keep the app focused on Imperva Cloud WAF only.
-- Provide clear and secure credential management workflows.
-- Keep navigation simple and consistent across all screens.
-- Maintain strong connection isolation when switching active connections.
-- Build incrementally with test coverage for critical state logic.
+- Keep one active connection.
+- Validate credentials using documented Imperva endpoints.
+- Browse live account and subaccount hierarchy data.
 
 ## Current Development Status
 
-- Version status: **0.1.0-alpha.2 (in progress)**
-- Stability: early pre-release
-- Data source: mock/in-memory
-- Persistence: implemented for connection metadata and credentials
+- Version status: **0.2.0 (site discovery and read-only Data Center discovery implemented; live tenant verification pending)**
+- Platform: iOS (SwiftUI)
+- API provider scope: Imperva Cloud WAF only
 
 ## Implemented Functionality
 
-- Shared navigation banner component on application screens.
-- API key list view with `Accounts`, `Manage`, and `Make Active` actions.
-- Add API key screen with `Save`, `Cancel`, and `Test Connection` actions.
-- Manage API key screen with editable name/API ID, explicit replace flow, `Make Active`, `Save`, and delete confirmation.
-- Replace API key screen with empty secure input and test/save/cancel actions.
-- Active connection manager with UUID-based connections.
-- Keychain-backed credential storage using generic password items.
-- UserDefaults-backed connection metadata and active connection persistence.
-- Startup reconciliation for metadata + credential availability.
-- Active connection state rules covered by unit tests.
-- Expanded unit tests for credential storage, persistence, failure handling and reconciliation.
-- UI tests for add/manage/replace/delete/navigation/active restore workflows.
-- Accounts screen with per-connection mock parent/subaccount data, expand/collapse, and search.
+- Shared navigation banner and clickable breadcrumbs.
+- API key list with `Accounts`, `Manage`, and `Make Active` actions.
+- Add/manage/replace/delete credential flows with confirmation and secure key entry.
+- Persistent connection metadata + active connection in UserDefaults.
+- Persistent API ID/API key in Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`).
+- Live connection validation against Imperva account status endpoint.
+- Live account discovery via account status, managed accounts, and subaccount endpoints.
+- Pagination support for managed account and subaccount listing.
+- Account-scoped site discovery with sequential pagination, in-memory view-lifetime caching, progress, and partial-result reporting.
+- Alphabetical site listing, case-insensitive local search by domain or site ID, and pull-to-refresh.
+- Site Management navigation and read-only Data Center configuration/origin server display through the Imperva v3 GET API.
+- Data Center edit screen for SINGLE_SERVER and SINGLE_DC with one or two origins; local validation, confirmation, preflight concurrency check, PUT and GET verification are implemented but require nonproduction tenant testing.
+- Connection isolation and stale-response protections through session/token checks.
+- Unit and UI test coverage for core workflows.
 
-## Planned Functionality
+## Remaining Work
 
-- Imperva API client integration with authenticated connection validation.
-- Live account/subaccount discovery with pagination and error handling.
-- Additional API behavior coverage (transport errors, pagination, response decoding).
-- Site/origin management in later releases.
+- Imperva Data Center PUT request schema and configuration semantics have not been validated against a live tenant. Test only on a dedicated nonproduction site before making any operational changes.
+- Live tenant verification for documented permission and response variants remains outstanding.
+- Final release security review and additional UI test hardening remain outstanding.
 
 ## Technology Stack
 
-- Swift
-- SwiftUI
-- Observation (`@Observable`, `@Bindable`)
+- Swift, SwiftUI
+- URLSession + async/await
+- Codable
 - Security framework (Keychain Services)
 - UserDefaults
 - Swift Testing (unit tests)
 - XCTest (UI tests)
-- Xcode project (`.xcodeproj`)
 
 ## Development Prerequisites
 
 - macOS with Xcode installed.
-- iOS Simulator runtime installed.
-- Apple developer command line tools (bundled with Xcode).
+- iOS simulator runtime available.
 
 ## Build and Run (Xcode)
 
 1. Open `WAFManager.xcodeproj` in Xcode.
 2. Select the `WAFManager` scheme.
-3. Select an iOS Simulator device.
-4. Press Run.
+3. Choose an available iOS simulator.
+4. Run.
 
-Optional command-line build/test examples:
+CLI example (use an installed simulator name):
 
 ```bash
 cd /Users/blaine/Documents/Projects/Swift/WAFManager
-xcodebuild -project WAFManager.xcodeproj -scheme WAFManager -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build
-xcodebuild -project WAFManager.xcodeproj -scheme WAFManager -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test -only-testing:WAFManagerTests
-xcodebuild -project WAFManager.xcodeproj -scheme WAFManager -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test -only-testing:WAFManagerUITests
+xcodebuild -scheme WAFManager -destination 'platform=iOS Simulator,name=iPhone 17' build
 ```
 
-## Security and Credential Storage Overview
+## Security and Credential Storage
 
-Current milestone behavior:
-
-- API key entry uses `SecureField` in UI.
-- Existing API keys are not shown in management views.
-- API IDs and API keys are stored in iOS Keychain.
+- API keys are entered only through `SecureField` and are never displayed after save.
+- API IDs and API keys are stored in Keychain.
 - Connection names, UUIDs, and active connection UUID are stored in UserDefaults.
-
-Planned security architecture:
-
-- No credential logging and explicit confirmation on destructive actions.
-- Network/API error mapping and live validation in alpha.3.
-- HTTPS-only Imperva API communication with standard certificate validation in alpha.3.
+- Errors shown in UI are sanitized and do not expose credential values.
 
 ## Documentation
 
 - Requirements: [`docs/requirements.md`](docs/requirements.md)
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
-- Imperva API reference notes: [`docs/imperva-api-reference.md`](docs/imperva-api-reference.md)
-- Release roadmap: [`docs/roadmap.md`](docs/roadmap.md)
+- Imperva API reference: [`docs/imperva-api-reference.md`](docs/imperva-api-reference.md)
+- Roadmap: [`docs/roadmap.md`](docs/roadmap.md)

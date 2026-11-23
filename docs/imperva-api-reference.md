@@ -1,103 +1,123 @@
-# Imperva Cloud WAF API Reference Notes
+# Imperva Cloud WAF API Reference
 
 See also: [`requirements.md`](requirements.md), [`architecture.md`](architecture.md), [`roadmap.md`](roadmap.md)
 
-This document tracks verified and unverified API details for WAF Manager integration work.
+This document summarizes the Imperva endpoints used by the 0.2.0 implementation.
 
-## 1. Official API documentation references
+## Official Documentation References
 
-- Imperva Web API Composer repository (provided starting point):
+- Imperva Cloud Application Security API docs:
+  - https://docs.imperva.com/bundle/cloud-application-security/page/api/api.htm
+- Imperva Site Management API definition (OpenAPI):
+  - https://docs.imperva.com/bundle/api-docs/page/site-management-api-definition.htm
+- Official Site Management OpenAPI YAML:
+  - https://docs-cybersec-be.thalesgroup.com/bundle/api-docs/page/site_management.yaml
+- Imperva Web API Composer repository:
   - https://github.com/imperva/imperva-web-api-composer
-- Additional Imperva official endpoint documentation links:
-  - **Unverified** (to be added after documentation validation during 0.1.0-alpha.3 work)
+- Cloud WAF swagger source referenced during implementation:
+  - https://github.com/imperva/imperva-web-api-composer/blob/master/src/assets/cwaf/cwaf-v1-swagger-3.json
 
-## 2. API base URL
+## API Base URL
 
-- Imperva Cloud WAF API base URL for this app:
-  - **Unverified** (not yet validated against official Imperva docs in this repository)
+- `https://my.imperva.com`
 
-## 3. Authentication
+## Authentication
 
-- Credential model used by WAF Manager UI:
-  - API ID
-  - API Key
-- Exact authentication headers, signing rules, and token/session behavior:
-  - **Unverified**
+- Current implementation sends:
+  - `x-API-Id` header
+  - `x-API-Key` header
+- Values come from Keychain-backed connection credentials.
+- The linked Cloud WAF OpenAPI documents the `x-API-Id` and `x-API-Key` authentication headers; no live tenant verification was performed for this change.
 
-## 4. Connection validation
+## Implemented Operations
 
-- Planned behavior:
-  - Validate supplied API ID/API Key against a documented Imperva endpoint.
-- Concrete endpoint path, required parameters, and expected response:
-  - **Unverified**
+1. **Get Account Status**
+   - Method: `POST`
+   - Path: `/api/prov/v1/account`
+   - Parameters: optional `account_id` query parameter (not used in initial validation call)
 
-## 5. Account discovery
+2. **List Managed Accounts**
+   - Method: `POST`
+   - Path: `/api/prov/v1/accounts/list`
+   - Parameters: optional `account_id`, `page_num`, `page_size`
 
-- Planned behavior:
-  - Retrieve parent account list for the active connection.
-- Concrete account-list endpoint path, method, and response schema:
-  - **Unverified**
+3. **List Subaccounts**
+   - Method: `POST`
+   - Path: `/api/prov/v1/accounts/listSubAccounts`
+   - Parameters: `account_id`, `page_num`, `page_size`
 
-## 6. Subaccount discovery
+4. **List Sites**
+   - Method: `POST`
+   - Path: `/api/prov/v1/sites/list`
+   - Parameters: `account_id`, `page_num`, `page_size`
+   - Selecting an account returns sites in that account and its subaccounts.
 
-- Planned behavior:
-  - Retrieve subaccounts associated with each parent account.
-- Concrete endpoint/path/query model:
-  - **Unverified**
+5. **Get Site Data Center Configuration**
+   - Method: `GET`
+   - Path: `/api/prov/v3/sites/{extSiteId}/data-centers-configuration`
+   - Required parameter: `extSiteId` as an integer path parameter.
+   - The official OpenAPI operation defines no `caid` query parameter; the selected site owner account ID is not sent to this operation.
+   - Authentication: `x-API-Id` and `x-API-Key` headers.
+   - Read-only in this application; the corresponding `PUT` operation is not implemented.
 
-## 7. Pagination
+## Pagination
 
-- Requirement:
-  - API pagination must be supported for list endpoints.
-- Pagination mechanism (cursor/page/offset/limit), field names, and bounds:
-  - **Unverified**
+- `page_num` starts at `0`; site listing uses `page_size=100` (the documented maximum).
+- The published site-list response schema has no documented total-count or next-page field. The implementation stops on a short page; this is a pagination completion assumption, not a completion property documented by Imperva.
+- Site IDs are deduplicated and repeated page contents stop pagination; data already retrieved is retained and marked incomplete if a later page fails.
 
-## 8. HTTP errors
+## Response Models
 
-- Requirement:
-  - Handle non-2xx responses safely and map to user-facing errors.
-- Imperva-specific HTTP error payload structure:
-  - **Unverified**
+Current decoded fields include:
 
-## 9. Imperva application-level errors
+- Common result envelope:
+  - `res`
+  - `res_message`
+- Account status:
+  - `account.account_id`
+  - `account.account_name` / `account.user_name` / `account.name`
+- Managed accounts list:
+  - `accounts[].account_id`
+  - `accounts[].account_name` / `accounts[].user_name` / `accounts[].name`
+- Subaccounts list:
+  - `[].sub_account_id`
+  - `[].sub_account_name`
 
-- Requirement:
-  - Handle application-level error objects returned in successful/unsuccessful HTTP responses.
-- Error object schema and codes:
-  - **Unverified**
+`account_id` and `sub_account_id` support both numeric and string decoding.
 
-## 10. Rate limits
+- Data Center v3 success response: `data[]` contains configuration objects directly; unlike v1 operations, it has no `res` envelope. Each configuration may include global settings, multiple `dataCenters[]`, and each data center's `servers[]` origin records.
+- Data Center v3 error response: `errors[]` may include `id`, `status`, `code`, `message`, `title`, `detail`, and `field`. Error body details are not surfaced in UI errors or logs.
 
-- Requirement:
-  - Respect documented Imperva API rate limits.
-- Limit headers, quotas, and retry windows:
-  - **Unverified**
+For `List Sites`, the official Cloud WAF OpenAPI defines a result envelope with `res`, `res_message`, `debug_info`, and the site-status array property `ApiResultSiteStatus`; each site status includes `site_id` (int64) and `domain`, with account ID and display name also represented in the schema. The app decodes and displays site ID/domain only. The decoder additionally accepts a `sites` array for response-fixture compatibility. Site IDs are retained without numeric precision loss.
 
-## 11. Response models
+## HTTP and Application Errors
 
-- Current app model needs:
-  - Connection test result.
-  - Parent account (`name`, `accountID`).
-  - Subaccount (`name`, `accountID`).
-- Official Imperva JSON response schemas for these operations:
-  - **Unverified**
+Handled categories:
 
-## Current implementation status
+- HTTP `401` -> authentication failed
+- HTTP `403` -> authorization failed
+- HTTP `429` -> rate limited (`Retry-After` parsed when present)
+- HTTP `5xx` -> server error
+- Network, timeout, TLS, redirect, cancellation errors
+- HTTP 200 with non-zero `res` -> Imperva v1 application-level failure
+- Data Center v3 HTTP errors are handled by status without exposing the structured error body.
 
-- No Imperva API calls are currently implemented.
-- Current connection tests are mock-only (non-empty value checks).
-- Current accounts/subaccounts are mock data generated in memory.
+Mapped Imperva result codes currently include:
 
-## Verification policy for implementation
+- `9415` -> operation not allowed/unsupported for account
+- `9403` -> authorization failure
+- `2` -> invalid request
+- Others -> generic application failure with code
 
-Before adding any API call, verify all of the following against official Imperva docs:
+## Rate Limits
 
-1. Endpoint path
-2. HTTP method
-3. Authentication requirements
-4. Request parameters/body
-5. Response fields and error models
-6. Pagination behavior
-7. Rate limit behavior
+- HTTP `429` is interpreted as rate limiting.
+- Current implementation uses bounded retries for retryable failures.
+- Exact Imperva tenant-level rate-limit policy remains environment-dependent and should be validated in live verification.
 
-Unverified details in this document must remain unimplemented until confirmed.
+## Implementation Notes and Remaining Verification
+
+- The app is read-only with respect to Imperva configuration changes.
+- Managed account listing may be unsupported for non-reseller tenants; this is handled as optional capability.
+- Site-list behavior and account/subaccount inclusion still require live tenant verification; no production credentials were used.
+- The short-page pagination completion condition is an implementation assumption because the published response schema does not define a total or next-page marker.

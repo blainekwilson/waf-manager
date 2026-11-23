@@ -14,7 +14,7 @@ struct AccountsView: View {
     }
 
     private var filteredAccounts: [ParentAccount] {
-        guard let accounts = manager.activeConnection?.mockAccounts else { return [] }
+        let accounts = manager.activeConnectionAccounts
 
         let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedSearch.isEmpty {
@@ -66,47 +66,112 @@ struct AccountsView: View {
                     .padding(.horizontal)
 
                 List {
-                    ForEach(filteredAccounts) { parent in
-                        DisclosureGroup(
-                            isExpanded: Binding(
-                                get: { expandedParentIDs.contains(parent.id) },
-                                set: { isExpanded in
-                                    if isExpanded {
-                                        expandedParentIDs.insert(parent.id)
-                                    } else {
-                                        expandedParentIDs.remove(parent.id)
-                                    }
-                                }
-                            )
-                        ) {
-                            ForEach(parent.subaccounts) { subaccount in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(subaccount.name)
-                                    Text("Account ID: \(subaccount.accountID)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.vertical, 2)
+                    if manager.isLoadingAccounts {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Loading accounts...")
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityIdentifier("accounts.loading")
+                    }
+
+                    if let accountLoadInfoMessage = manager.accountLoadInfoMessage {
+                        Text(accountLoadInfoMessage)
+                            .foregroundStyle(.orange)
+                    }
+
+                    if let accountLoadErrorMessage = manager.accountLoadErrorMessage {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(accountLoadErrorMessage)
+                                .foregroundStyle(.red)
+                            Button("Retry") {
+                                manager.refreshAccounts()
                             }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(parent.name)
-                                    .font(.headline)
-                                Text("Account ID: \(parent.accountID)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("accounts.retry")
+                        }
+                    }
+
+                    if !manager.isLoadingAccounts && filteredAccounts.isEmpty && manager.accountLoadErrorMessage == nil {
+                        Text("No accounts available for this connection.")
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("accounts.empty")
+                    }
+
+                    ForEach(filteredAccounts) { parent in
+                        VStack(spacing: 0) {
+                            HStack {
+                                Button {
+                                    onSelectDestination(.sites(accountID: parent.accountID, accountName: parent.name))
+                                } label: {
+                                    accountLabel(name: parent.name, accountID: parent.accountID, isParent: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("accounts.open.\(parent.accountID)")
+
+                                if !parent.subaccounts.isEmpty {
+                                    Button {
+                                        if expandedParentIDs.contains(parent.id) {
+                                            expandedParentIDs.remove(parent.id)
+                                        } else {
+                                            expandedParentIDs.insert(parent.id)
+                                        }
+                                    } label: {
+                                        Image(systemName: expandedParentIDs.contains(parent.id) ? "chevron.down" : "chevron.right")
+                                            .font(.body.weight(.semibold))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(expandedParentIDs.contains(parent.id) ? "Collapse subaccounts" : "Expand subaccounts")
+                                    .accessibilityIdentifier("accounts.expand.\(parent.accountID)")
+                                }
+                            }
+
+                            if expandedParentIDs.contains(parent.id) {
+                                ForEach(parent.subaccounts) { subaccount in
+                                    Button {
+                                        onSelectDestination(.sites(accountID: subaccount.accountID, accountName: subaccount.name))
+                                    } label: {
+                                        accountLabel(name: subaccount.name, accountID: subaccount.accountID, isParent: false)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.leading, 24)
+                                    .accessibilityIdentifier("accounts.open.\(subaccount.accountID)")
+                                }
                             }
                         }
                     }
                 }
                 .listStyle(.plain)
+                .refreshable {
+                    manager.refreshAccounts()
+                }
             }
         }
         .navigationBarBackButtonHidden(true)
+        .task(id: manager.activeConnectionID) {
+            manager.loadAccountsIfNeeded()
+        }
         .onChange(of: manager.accountSessionToken) {
             // Reset account-specific UI state when active connection changes.
             searchText = ""
             expandedParentIDs = []
         }
+    }
+
+    private func accountLabel(name: String, accountID: String, isParent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name)
+                .font(isParent ? .headline : .body)
+            Text("Account ID: \(accountID)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
     }
 }

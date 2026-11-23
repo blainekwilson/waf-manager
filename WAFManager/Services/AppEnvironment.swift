@@ -15,15 +15,23 @@ struct AppEnvironment {
                 defaults.removePersistentDomain(forName: "com.blainekwilson.WAFManager.tests.\(testSuiteID)")
             }
 
+            let client = FixtureImpervaClient()
             return APIConnectionManager(
                 metadataStore: metadataStore,
-                credentialStore: credentialStore
+                credentialStore: credentialStore,
+                accountsService: AccountsAPIService(client: client),
+                sitesService: SitesAPIService(client: client),
+                dataCentersService: DataCentersAPIService(client: client)
             )
         }
 
+        let client = LiveImpervaClient()
         return APIConnectionManager(
             metadataStore: UserDefaultsConnectionMetadataStore(),
-            credentialStore: KeychainCredentialStore()
+            credentialStore: KeychainCredentialStore(),
+            accountsService: AccountsAPIService(client: client),
+            sitesService: SitesAPIService(client: client),
+            dataCentersService: DataCentersAPIService(client: client)
         )
     }
 }

@@ -206,3 +206,48 @@ After implementing changes:
   have been implemented and tested.
 - Do not change requirements or expand release
   scope without approval.
+
+## Protected Functionality
+
+The existing Accounts and Subaccounts screen is
+approved and must not be modified without explicit
+authorization.
+
+Protected functionality includes:
+
+- Account and subaccount discovery.
+- Account and subaccount ordering.
+- Account hierarchy presentation.
+- Account indentation and spacing.
+- Account row appearance.
+- Expand and collapse functionality.
+- Account searching.
+- Account selection and navigation.
+
+Do not modify AccountsView or account-specific
+components unless the requested task explicitly
+requires those changes.
+
+Do not make incidental changes to protected
+functionality while implementing other features.
+
+Changes to shared components must preserve the
+appearance and behavior of protected screens unless
+a specific shared-component change is authorized.
+
+If a protected component requires modification,
+stop and explain the required change before
+modifying it.
+
+Before completing any implementation task:
+
+- Review the Git diff.
+- Identify all modified files.
+- Verify protected functionality was not modified.
+- Report any changes outside the requested scope.
+
+Do not perform unsolicited refactoring, formatting,
+renaming, architectural changes or UI redesigns.
+
+Treat existing working functionality as approved
+unless explicitly identified as requiring changes.

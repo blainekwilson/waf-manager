@@ -5,6 +5,11 @@ struct NavigationBanner: View {
     var onSelectDestination: (AppDestination) -> Void
     var onWAFManagerTap: () -> Void
     var onAPIKeysTap: () -> Void
+    var isInteractionDisabled = false
+
+    private var visibleBreadcrumbs: [NavigationBreadcrumb] {
+        breadcrumbs.filter { $0.title != "WAF Manager" }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -12,30 +17,56 @@ struct NavigationBanner: View {
                 Button("WAF Manager", action: onWAFManagerTap)
                     .font(.headline)
                     .accessibilityIdentifier("nav.wafManager")
+                    .disabled(isInteractionDisabled)
 
                 Spacer()
 
                 Button("API Keys", action: onAPIKeysTap)
                     .font(.headline)
                     .accessibilityIdentifier("nav.apiKeys")
+                    .disabled(isInteractionDisabled)
             }
 
-            if !breadcrumbs.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(Array(breadcrumbs.enumerated()), id: \.element.id) { index, breadcrumb in
-                        if let destination = breadcrumb.destination {
-                            Button(breadcrumb.title) {
-                                onSelectDestination(destination)
-                            }
-                        } else {
-                            Text(breadcrumb.title)
-                                .foregroundStyle(.secondary)
-                        }
+            if !visibleBreadcrumbs.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(Array(visibleBreadcrumbs.enumerated()), id: \.element.id) { index, breadcrumb in
+                                Group {
+                                    if let destination = breadcrumb.destination {
+                                        Button(breadcrumb.title) {
+                                            onSelectDestination(destination)
+                                        }
+                                        .disabled(isInteractionDisabled)
+                                    } else {
+                                        Text(breadcrumb.title)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .id(breadcrumb.id)
 
-                        if index < breadcrumbs.count - 1 {
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                if index < visibleBreadcrumbs.count - 1 {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize()
+                                }
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                    .onAppear {
+                        if let currentID = visibleBreadcrumbs.last?.id {
+                            proxy.scrollTo(currentID, anchor: .trailing)
+                        }
+                    }
+                    .onChange(of: visibleBreadcrumbs.last?.id) { _, currentID in
+                        if let currentID {
+                            withAnimation {
+                                proxy.scrollTo(currentID, anchor: .trailing)
+                            }
                         }
                     }
                 }

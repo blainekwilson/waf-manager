@@ -8,9 +8,13 @@ struct AddAPIKeyView: View {
     @State private var apiKey = ""
     @State private var testMessage: String?
     @State private var errorMessage: String?
+    @State private var validatedAPIID: String?
+    @State private var validatedAPIKey: String?
+    @State private var isTesting = false
     @State private var isSaving = false
 
     var onSave: (String, String, String) throws -> Void
+    var onTestConnection: (String, String) async -> Result<Void, ImpervaError>
     var onSelectDestination: (AppDestination) -> Void
     var onWAFManagerTap: () -> Void
     var onAPIKeysTap: () -> Void
@@ -19,6 +23,10 @@ struct AddAPIKeyView: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !apiID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isCurrentInputValidated: Bool {
+        validatedAPIID == apiID && validatedAPIKey == apiKey
     }
 
     var body: some View {
@@ -42,17 +50,21 @@ struct AddAPIKeyView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("add.apiID")
-                SecureField("API Key", text: $apiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("add.apiKey")
+                APIKeyField(
+                    title: "API Key",
+                    apiKey: $apiKey
+                )
+                .accessibilityIdentifier("add.apiKey")
             }
 
             Section("Actions") {
                 Button("Save") {
-                    isSaving = true
-                    defer { isSaving = false }
+                    guard isCurrentInputValidated else {
+                        errorMessage = "Please test this API ID and API Key before saving."
+                        return
+                    }
 
+                    isSaving = true
                     do {
                         try onSave(name, apiID, apiKey)
                         apiKey = ""
@@ -60,8 +72,9 @@ struct AddAPIKeyView: View {
                     } catch {
                         errorMessage = error.localizedDescription
                     }
+                    isSaving = false
                 }
-                .disabled(!isValid || isSaving)
+                .disabled(!isValid || isSaving || isTesting)
                 .accessibilityIdentifier("add.save")
 
                 Button("Cancel") {
@@ -71,9 +84,30 @@ struct AddAPIKeyView: View {
                 .accessibilityIdentifier("add.cancel")
 
                 Button("Test Connection") {
-                    testMessage = "Live connection testing will be available in 0.1.0-alpha.3."
+                    guard !isTesting else { return }
+                    isTesting = true
+                    errorMessage = nil
+                    testMessage = "Testing connection..."
+
+                    Task {
+                        let result = await onTestConnection(apiID, apiKey)
+                        await MainActor.run {
+                            switch result {
+                            case .success:
+                                validatedAPIID = apiID
+                                validatedAPIKey = apiKey
+                                testMessage = "Connection successful."
+                            case .failure(let error):
+                                validatedAPIID = nil
+                                validatedAPIKey = nil
+                                testMessage = nil
+                                errorMessage = error.localizedDescription
+                            }
+                            isTesting = false
+                        }
+                    }
                 }
-                .disabled(!isValid)
+                .disabled(!isValid || isSaving || isTesting)
                 .accessibilityIdentifier("add.test")
             }
 
@@ -92,6 +126,16 @@ struct AddAPIKeyView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .onChange(of: apiID) {
+            validatedAPIID = nil
+            validatedAPIKey = nil
+            testMessage = nil
+        }
+        .onChange(of: apiKey) {
+            validatedAPIID = nil
+            validatedAPIKey = nil
+            testMessage = nil
+        }
         .onDisappear {
             apiKey = ""
         }
