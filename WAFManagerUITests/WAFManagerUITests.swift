@@ -89,7 +89,9 @@ final class WAFManagerUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["Make Active"].waitForExistence(timeout: 2))
         app.buttons["Make Active"].tap()
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'Active'")).count, 1)
+        app.buttons["nav.wafManager"].tap()
+        XCTAssertTrue(app.staticTexts["Secondary"].waitForExistence(timeout: 3))
+        app.buttons["nav.apiKeys"].tap()
 
         app.buttons["Manage"].firstMatch.tap()
         let manageName = app.textFields["manage.name"]
@@ -128,6 +130,59 @@ final class WAFManagerUITests: XCTestCase {
 
         app = launchApp(suiteID: suiteID, resetFixtures: false)
         XCTAssertTrue(app.staticTexts["Secondary"].waitForExistence(timeout: 2))
+    }
+
+    @MainActor
+    func testAccountOpensFixtureSitesList() throws {
+        let suiteID = "ui.sites.\(UUID().uuidString)"
+        let app = launchApp(suiteID: suiteID)
+
+        addConnection(app: app, name: "Primary", apiID: "id-sites", apiKey: "key-sites")
+        app.buttons["nav.wafManager"].tap()
+
+        let accountButton = app.buttons["accounts.open.1000"]
+        XCTAssertTrue(accountButton.waitForExistence(timeout: 3))
+        accountButton.tap()
+
+        XCTAssertTrue(app.staticTexts["alpha.example.test"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["2 sites"].exists)
+    }
+
+    @MainActor
+    func testSiteManagementDataCenterNavigationPreservesSitesSearch() throws {
+        let suiteID = "ui.data-centers.\(UUID().uuidString)"
+        let app = launchApp(suiteID: suiteID)
+
+        addConnection(app: app, name: "Primary", apiID: "id-sites", apiKey: "key-sites")
+        app.buttons["nav.wafManager"].tap()
+        let accountButton = app.buttons["accounts.open.1000"]
+        XCTAssertTrue(accountButton.waitForExistence(timeout: 3))
+        accountButton.tap()
+
+        let searchField = app.textFields["sites.search"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3))
+        searchField.tap()
+        searchField.typeText("alpha")
+        app.buttons["Return"].tap()
+        let siteRow = app.buttons["sites.row.5001"]
+        XCTAssertTrue(siteRow.waitForExistence(timeout: 3))
+        siteRow.tap()
+
+        XCTAssertTrue(app.staticTexts["siteManagement.siteID"].waitForExistence(timeout: 3))
+        app.buttons["siteManagement.DataCenter"].tap()
+        XCTAssertTrue(app.staticTexts["dataCenter.heading"].waitForExistence(timeout: 3))
+        app.swipeUp()
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "198.51.100.20")).firstMatch.exists)
+
+        app.buttons["alpha.example.test"].tap()
+        XCTAssertTrue(app.buttons["siteManagement.DataCenter"].waitForExistence(timeout: 3))
+        app.buttons["Primary Account"].tap()
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3))
+        XCTAssertEqual(searchField.value as? String, "alpha")
+        XCTAssertTrue(app.buttons["sites.row.5001"].exists)
+        XCTAssertFalse(app.buttons["sites.row.5002"].exists)
     }
 
     @MainActor

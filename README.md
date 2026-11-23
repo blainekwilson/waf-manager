@@ -1,6 +1,6 @@
 # WAF Manager
 
-WAF Manager is an unofficial, minimalist native iOS application for managing Imperva Cloud WAF connections and browsing account hierarchy data.
+WAF Manager is an unofficial, minimalist native iOS application for managing Imperva Cloud WAF connections and browsing account and site data.
 
 > This project is independent and is not affiliated with, endorsed by, or sponsored by Imperva.
 
@@ -15,7 +15,7 @@ WAF Manager focuses on a simple operator workflow:
 
 ## Current Development Status
 
-- Version status: **0.1.0-alpha.3 (implemented, hardening in progress)**
+- Version status: **0.2.0 (site discovery and read-only Data Center discovery implemented; live tenant verification pending)**
 - Platform: iOS (SwiftUI)
 - API provider scope: Imperva Cloud WAF only
 
@@ -29,14 +29,18 @@ WAF Manager focuses on a simple operator workflow:
 - Live connection validation against Imperva account status endpoint.
 - Live account discovery via account status, managed accounts, and subaccount endpoints.
 - Pagination support for managed account and subaccount listing.
+- Account-scoped site discovery with sequential pagination, in-memory view-lifetime caching, progress, and partial-result reporting.
+- Alphabetical site listing, case-insensitive local search by domain or site ID, and pull-to-refresh.
+- Site Management navigation and read-only Data Center configuration/origin server display through the Imperva v3 GET API.
+- Data Center edit screen for SINGLE_SERVER and SINGLE_DC with one or two origins; local validation, confirmation, preflight concurrency check, PUT and GET verification are implemented but require nonproduction tenant testing.
 - Connection isolation and stale-response protections through session/token checks.
 - Unit and UI test coverage for core workflows.
 
-## Planned Before 0.1.0
+## Remaining Work
 
-- Additional edge-case tests for account discovery and UI loading/refresh.
-- Hardening for partial-discovery UX and retry telemetry.
-- Final release security review and documentation polish.
+- Imperva Data Center PUT request schema and configuration semantics have not been validated against a live tenant. Test only on a dedicated nonproduction site before making any operational changes.
+- Live tenant verification for documented permission and response variants remains outstanding.
+- Final release security review and additional UI test hardening remain outstanding.
 
 ## Technology Stack
 

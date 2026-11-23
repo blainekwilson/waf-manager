@@ -4,6 +4,14 @@ See also: [`README.md`](../README.md), [`requirements.md`](requirements.md), [`r
 
 ## Application Architecture Overview
 
+### Existing (0.2.0)
+
+- Site discovery uses the shared Imperva client through `SitesAPIService`; read-only Data Center discovery uses `DataCentersAPIService`.
+- `APIConnectionManager` owns account/site loading, in-memory caches, refresh, cancellation, and stale-response rejection using connection and credential-generation checks.
+- `SitesView` retains search/list state while deeper destinations are pushed; changing connections clears all site/Data Center state.
+- `SiteManagementView` and `DataCenterView` use typed navigation destinations and the shared breadcrumb banner.
+- Data Center configuration is decoded from the v3 `data` response and rendered read-only; no configuration mutation operation is wired.
+
 ### Existing (0.1.0-alpha.3)
 
 - Single-target SwiftUI iOS app.
@@ -22,6 +30,7 @@ See also: [`README.md`](../README.md), [`requirements.md`](requirements.md), [`r
 - `WAFManager/Models`
   - `APIConnection.swift`
   - `Account.swift`
+  - `Site.swift`
   - `ConnectionMetadata.swift`
   - `ImpervaAPIModels.swift`
 - `WAFManager/Services`
@@ -30,6 +39,8 @@ See also: [`README.md`](../README.md), [`requirements.md`](requirements.md), [`r
   - `ConnectionMetadataStore.swift`
   - `ImpervaClient.swift`
   - `AccountsAPIService.swift`
+  - `SitesAPIService.swift`
+  - `DataCentersAPIService.swift`
   - `AppEnvironment.swift`
   - `InMemoryStores.swift`
 - `WAFManager/Components`
@@ -43,6 +54,9 @@ See also: [`README.md`](../README.md), [`requirements.md`](requirements.md), [`r
   - `ManageAPIKeyView.swift`
   - `ReplaceAPIKeyView.swift`
   - `AccountsView.swift`
+  - `SitesView.swift`
+  - `SiteManagementView.swift`
+  - `DataCenterView.swift`
 
 ## Navigation
 
@@ -54,6 +68,9 @@ flowchart TD
     D -->|Add API Key| E[Add API Key]
     D -->|Manage| F[Manage API Key]
     D -->|Accounts| G[Accounts]
+    G -->|Select account/subaccount| I[Sites]
+    I -->|Select site| J[Site Management]
+    J -->|Data Center| K[Data Center configuration (read-only)]
     F -->|Replace API Key| H[Replace API Key]
     E -->|Save/Cancel| D
     F -->|Save/Delete| D
@@ -70,6 +87,8 @@ flowchart TD
 - `activeConnectionID`
 - `accountSessionToken`
 - account loading/error/partial state
+- account-scoped site loading/progress/error/partial state and in-memory view cache
+- site-scoped Data Center configuration loading/error state and cancellation
 - startup and operation-level sanitized errors
 
 Core responsibilities:
@@ -79,6 +98,8 @@ Core responsibilities:
 - credential add/update/replace/delete workflows
 - live connection validation hooks
 - account refresh and stale-response rejection
+- site pagination, refresh, progress, cancellation, and connection-generation guards
+- Data Center v3 GET, decoding, refresh, view-lifetime cache, and stale-response guards
 
 ## Imperva API Integration
 
@@ -89,9 +110,10 @@ Core responsibilities:
 - block redirects
 - decode success and application-level error envelopes
 - map HTTP, transport, timeout, TLS, rate-limit, and cancellation failures
-- paginate `/accounts/list` and `/accounts/listSubAccounts`
+- paginate `/accounts/list`, `/accounts/listSubAccounts`, and `/sites/list` sequentially
+- issue the documented `/api/prov/v3/sites/{extSiteId}/data-centers-configuration` GET with shared authentication
 
-`AccountsAPIService` transforms API discovery output into UI hierarchy models.
+`AccountsAPIService` transforms account discovery into UI hierarchy models. `SitesAPIService` and `DataCentersAPIService` adapt read-only discovery while retaining the shared client/authentication. Site list state is retained during deeper navigation; Data Center data is cleared when its view ends.
 
 ## Credential and Metadata Storage
 
@@ -101,7 +123,11 @@ flowchart LR
     M --> K[(Keychain API ID + API Key)]
     M --> U[(UserDefaults metadata + active UUID)]
     M --> A[AccountsAPIService]
+    M --> S[SitesAPIService]
+    M --> D[DataCentersAPIService]
     A --> C[LiveImpervaClient]
+    S --> C
+    D --> C
 ```
 
 - Keychain uses generic password entries keyed by connection UUID.
@@ -113,6 +139,7 @@ flowchart LR
 - Active connection changes invalidate account session token.
 - Manager clears previous account data immediately.
 - Async results are checked before applying to prevent stale response overwrite.
+- Site/Data Center operations are cancelled when their view/session ends or connection changes; connection UUID, credential generation, account/site identity, and operation ID guard each result.
 - Credentials for inactive test operations do not alter active connection state.
 
 ## Error Handling and Security Boundaries

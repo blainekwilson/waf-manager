@@ -99,34 +99,50 @@ struct AccountsView: View {
                     }
 
                     ForEach(filteredAccounts) { parent in
-                        DisclosureGroup(
-                            isExpanded: Binding(
-                                get: { expandedParentIDs.contains(parent.id) },
-                                set: { isExpanded in
-                                    if isExpanded {
-                                        expandedParentIDs.insert(parent.id)
-                                    } else {
-                                        expandedParentIDs.remove(parent.id)
+                        VStack(spacing: 0) {
+                            HStack {
+                                Button {
+                                    onSelectDestination(.sites(accountID: parent.accountID, accountName: parent.name))
+                                } label: {
+                                    accountLabel(name: parent.name, accountID: parent.accountID, isParent: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("accounts.open.\(parent.accountID)")
+
+                                if !parent.subaccounts.isEmpty {
+                                    Button {
+                                        if expandedParentIDs.contains(parent.id) {
+                                            expandedParentIDs.remove(parent.id)
+                                        } else {
+                                            expandedParentIDs.insert(parent.id)
+                                        }
+                                    } label: {
+                                        Image(systemName: expandedParentIDs.contains(parent.id) ? "chevron.down" : "chevron.right")
+                                            .font(.body.weight(.semibold))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(expandedParentIDs.contains(parent.id) ? "Collapse subaccounts" : "Expand subaccounts")
+                                    .accessibilityIdentifier("accounts.expand.\(parent.accountID)")
                                 }
-                            )
-                        ) {
-                            ForEach(parent.subaccounts) { subaccount in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(subaccount.name)
-                                    Text("Account ID: \(subaccount.accountID)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.vertical, 2)
                             }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(parent.name)
-                                    .font(.headline)
-                                Text("Account ID: \(parent.accountID)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+
+                            if expandedParentIDs.contains(parent.id) {
+                                ForEach(parent.subaccounts) { subaccount in
+                                    Button {
+                                        onSelectDestination(.sites(accountID: subaccount.accountID, accountName: subaccount.name))
+                                    } label: {
+                                        accountLabel(name: subaccount.name, accountID: subaccount.accountID, isParent: false)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.leading, 24)
+                                    .accessibilityIdentifier("accounts.open.\(subaccount.accountID)")
+                                }
                             }
                         }
                     }
@@ -146,5 +162,16 @@ struct AccountsView: View {
             searchText = ""
             expandedParentIDs = []
         }
+    }
+
+    private func accountLabel(name: String, accountID: String, isParent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name)
+                .font(isParent ? .headline : .body)
+            Text("Account ID: \(accountID)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
     }
 }

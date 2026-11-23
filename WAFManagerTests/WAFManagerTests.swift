@@ -14,13 +14,78 @@ struct WAFManagerTests {
     @MainActor
     private func makeManager(
         metadataStore: InMemoryConnectionMetadataStore? = nil,
-        credentialStore: InMemoryCredentialStore? = nil
+        credentialStore: InMemoryCredentialStore? = nil,
+        sitesService: SitesAPIServicing? = nil,
+        dataCentersService: DataCentersAPIServicing? = nil
     ) -> APIConnectionManager {
-        APIConnectionManager(
+        let client = FixtureImpervaClient()
+        return APIConnectionManager(
             metadataStore: metadataStore ?? InMemoryConnectionMetadataStore(),
             credentialStore: credentialStore ?? InMemoryCredentialStore(),
-            accountsService: AccountsAPIService(client: FixtureImpervaClient())
+            accountsService: AccountsAPIService(client: client),
+            sitesService: sitesService ?? SitesAPIService(client: client),
+            dataCentersService: dataCentersService ?? DataCentersAPIService(client: client)
         )
+    }
+
+    @MainActor
+    private final class FakeSitesService: SitesAPIServicing {
+        var fetchCount = 0
+        var delayFirstFetch = false
+
+        func fetchSites(
+            accountID: String,
+            apiID: String,
+            apiKey: String,
+            onProgress: @MainActor @Sendable ([Site]) -> Void
+        ) async -> Result<ImpervaSitesDiscoveryResult, ImpervaError> {
+            fetchCount += 1
+            if delayFirstFetch && fetchCount == 1 {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let site = Site(siteID: apiID, domainName: "\(apiID).example.test")
+            onProgress([site])
+            return .success(ImpervaSitesDiscoveryResult(sites: [site], isPartial: false, partialFailureMessage: nil))
+        }
+    }
+
+    @MainActor
+    private final class FakeDataCentersService: DataCentersAPIServicing {
+        var fetchCount = 0
+        var delayFirstFetch = false
+
+        func fetchConfiguration(
+            siteID: String,
+            apiID: String,
+            apiKey: String
+        ) async -> Result<[ImpervaDataCentersConfiguration], ImpervaError> {
+            fetchCount += 1
+            if delayFirstFetch && fetchCount == 1 {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return .success([
+                ImpervaDataCentersConfiguration(
+                    lbAlgorithm: apiID,
+                    failOverRequiredMonitors: nil,
+                    dataCenterMode: nil,
+                    minAvailableServersForDataCenterUp: nil,
+                    kickStartURL: nil,
+                    kickStartUser: nil,
+                    kickStartPass: nil,
+                    isPersistent: nil,
+                    dataCenters: []
+                )
+            ])
+        }
+
+        func updateConfiguration(
+            siteID: String,
+            request: ImpervaDataCentersUpdateRequest,
+            apiID: String,
+            apiKey: String
+        ) async -> ImpervaConfigurationUpdateResult {
+            .updated([])
+        }
     }
 
     @Test func createRetrieveUpdateDeleteCredentials() throws {
@@ -374,6 +439,99 @@ struct WAFManagerTests {
         }
 
         defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    @Test func siteSearchMatchesDomainAndSiteIDCaseInsensitively() {
+        let site = Site(siteID: "AbC-123", domainName: "Example.Test")
+        #expect(site.matchesSearch("example"))
+        #expect(site.matchesSearch("abc-123"))
+        #expect(site.matchesSearch("  "))
+        #expect(!site.matchesSearch("missing"))
+    }
+
+    @Test func sitesSortAlphabeticallyWithoutCaseSensitivity() {
+        let sites = [
+            Site(siteID: "2", domainName: "zeta.example.test"),
+            Site(siteID: "3", domainName: "alpha.example.test"),
+            Site(siteID: "1", domainName: "Alpha.example.test")
+        ]
+        #expect(Site.sortedAlphabetically(sites).map(\.siteID) == ["1", "3", "2"])
+    }
+
+    @MainActor
+    @Test func siteLoadCachesResultsUntilExplicitRefresh() async throws {
+        let sitesService = FakeSitesService()
+        let manager = makeManager(sitesService: sitesService)
+        let connection = try manager.addConnection(name: "Primary", apiID: "primary", apiKey: "test-key")
+
+        manager.loadSitesIfNeeded(accountID: "1000")
+        try await Task.sleep(for: .milliseconds(30))
+        manager.loadSitesIfNeeded(accountID: "1000")
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(sitesService.fetchCount == 1)
+        #expect(manager.activeSites.map(\.siteID) == ["primary"])
+
+        manager.refreshSites(accountID: "1000")
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(sitesService.fetchCount == 2)
+        #expect(manager.activeConnectionID == connection.id)
+    }
+
+    @MainActor
+    @Test func switchingConnectionsRejectsLateSiteResultsAndClearsSiteData() async throws {
+        let sitesService = FakeSitesService()
+        sitesService.delayFirstFetch = true
+        let manager = makeManager(sitesService: sitesService)
+        let first = try manager.addConnection(name: "First", apiID: "first", apiKey: "test-key-1")
+        let second = try manager.addConnection(name: "Second", apiID: "second", apiKey: "test-key-2")
+
+        manager.loadSitesIfNeeded(accountID: "1000")
+        #expect(manager.setActiveConnection(second.id))
+        manager.loadSitesIfNeeded(accountID: "1000")
+        try await Task.sleep(for: .milliseconds(180))
+
+        #expect(manager.activeConnectionID == second.id)
+        #expect(manager.activeSites.map(\.siteID) == ["second"])
+        #expect(manager.sitesAccountID == "1000")
+        #expect(manager.activeSites.allSatisfy { $0.siteID != first.apiID })
+    }
+
+    @MainActor
+    @Test func dataCenterLoadCachesUntilRefresh() async throws {
+        let service = FakeDataCentersService()
+        let manager = makeManager(dataCentersService: service)
+        _ = try manager.addConnection(name: "Primary", apiID: "primary", apiKey: "test-key")
+
+        manager.loadDataCentersIfNeeded(siteID: "site-1")
+        try await Task.sleep(for: .milliseconds(30))
+        manager.loadDataCentersIfNeeded(siteID: "site-1")
+        try await Task.sleep(for: .milliseconds(30))
+
+        #expect(service.fetchCount == 1)
+        #expect(manager.hasLoadedDataCenters)
+        #expect(manager.dataCenterConfigurations.first?.lbAlgorithm == "primary")
+
+        await manager.refreshDataCenters(siteID: "site-1")
+        #expect(service.fetchCount == 2)
+    }
+
+    @MainActor
+    @Test func switchingConnectionsRejectsLateDataCenterResults() async throws {
+        let service = FakeDataCentersService()
+        service.delayFirstFetch = true
+        let manager = makeManager(dataCentersService: service)
+        let first = try manager.addConnection(name: "First", apiID: "first", apiKey: "test-key-1")
+        let second = try manager.addConnection(name: "Second", apiID: "second", apiKey: "test-key-2")
+
+        manager.loadDataCentersIfNeeded(siteID: "shared-site")
+        #expect(manager.setActiveConnection(second.id))
+        manager.loadDataCentersIfNeeded(siteID: "shared-site")
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(manager.activeConnectionID == second.id)
+        #expect(manager.dataCenterSiteID == "shared-site")
+        #expect(manager.dataCenterConfigurations.first?.lbAlgorithm == "second")
+        #expect(first.id != second.id)
     }
 
 }

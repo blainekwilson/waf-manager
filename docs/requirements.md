@@ -2,15 +2,15 @@
 
 Status labels:
 
-- **Implemented (0.1.0-alpha.3)**: present in source code and tests.
+- **Implemented (0.2.0)**: present in source code and tests.
 - **Partial**: implemented for baseline scenarios; additional edge-case hardening planned.
 - **Planned**: required but not yet implemented.
 
 ## 1. Application scope
 
 1. **APP-001** - Imperva Cloud WAF only. **[Implemented]**
-2. **APP-002** - 0.1.0 excludes site and origin management. **[Implemented]**
-3. **APP-003** - Focus on API connection management and account/subaccount browsing. **[Implemented]**
+2. **APP-002** - 0.2.0 includes site discovery and read-only Data Center configuration viewing; configuration changes and origin management are excluded. **[Implemented]**
+3. **APP-003** - Focus on API connection management and account/subaccount/site browsing. **[Implemented]**
 
 ## 2. Common navigation
 
@@ -55,7 +55,26 @@ Status labels:
 4. **ACT-004** - search by name and ID. **[Implemented]**
 5. **ACT-005** - account data isolated by active connection. **[Implemented]**
 
-## 7. Imperva API communication
+## 7. Site discovery
+
+1. **SITE-001** - Selecting an account or subaccount opens its Sites view. **[Implemented (0.2.0)]**
+2. **SITE-002** - Sites show domain and site ID, sorted by domain. **[Implemented (0.2.0)]**
+3. **SITE-003** - Local case-insensitive search matches domain and site ID and reports filtered count. **[Implemented (0.2.0)]**
+4. **SITE-004** - Site discovery paginates sequentially and prevents duplicate/repeated pages. **[Implemented (0.2.0)]**
+5. **SITE-005** - Site data is cached in memory for the Sites view and refreshed on entry or explicit refresh. **[Implemented (0.2.0)]**
+6. **SITE-006** - Loading progress, empty, retry/error, and incomplete-result states are displayed. **[Implemented (0.2.0)]**
+7. **SITE-007** - Site data and outstanding requests are isolated by account, connection, and credential generation. **[Implemented (0.2.0)]**
+
+## 8. Read-only Site Management and Data Center discovery
+
+1. **DC-001** - Selecting a site opens Site Management with the site identity and Data Center option. **[Implemented (0.2.0)]**
+2. **DC-002** - Data Center view fetches configuration through documented Imperva v3 GET and displays read-only fields and origin servers grouped by data center. **[Implemented (0.2.0)]**
+3. **DC-003** - Data Center supports multiple configurations/data centers/servers, loading, empty, retry/error, and pull-to-refresh states. **[Implemented (0.2.0)]**
+4. **DC-004** - Data Center requests are cancelled on view exit; stale results are rejected across sites, connections, and credential generations. **[Implemented (0.2.0)]**
+5. **DC-005** - Breadcrumb navigation to Sites and Site Management preserves Sites search/cache state. **[Implemented (0.2.0); scroll restoration covered by NavigationStack view retention]**
+6. **DC-006** - Configuration mutation endpoints/actions are not implemented. **[Implemented (read-only scope)]**
+
+## 9. Imperva API communication
 
 1. **API-001** - credential validation against documented Imperva endpoints. **[Implemented]**
 2. **API-002** - documented Imperva Cloud WAF endpoints only. **[Implemented]**
@@ -65,15 +84,17 @@ Status labels:
 6. **API-006** - rate-limit handling. **[Implemented (bounded retry + Retry-After support)]**
 7. **API-007** - safe, explicit user-facing API failure messaging. **[Implemented]**
 
-## 8. Testing
+## 10. Testing
 
 1. **TST-001** - active connection transition tests. **[Implemented]**
 2. **TST-002** - session invalidation on active switch. **[Implemented]**
 3. **TST-003** - credential persistence/replacement tests. **[Implemented]**
-4. **TST-004** - API request/response/pagination tests. **[Implemented (core alpha.3 coverage)]**
+4. **TST-004** - API request/response/pagination tests. **[Implemented (0.2.0 site coverage)]**
 5. **TST-005** - UI workflow tests for key management/navigation. **[Implemented (alpha baseline)]**
+6. **TST-006** - Site schema, pagination, search, and stale-response isolation tests. **[Implemented (0.2.0)]**
+7. **TST-007** - Data Center request/schema/error, cache/isolation, and end-to-end breadcrumb navigation tests. **[Implemented (0.2.0; automated verification)]**
 
-## 9. Remaining gaps before 0.1.0
+## 11. Remaining gaps
 
 - Expand API and UI tests for additional tenant-specific response variants.
 - Execute live tenant verification for documented but environment-dependent reseller/permission edge cases.

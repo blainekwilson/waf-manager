@@ -45,11 +45,11 @@ Status: **Planned**
 
 ## 0.2.0
 
-Status: **Planned**
+Status: **Implemented; automated tests pass; live tenant verification pending**
 
-- Site listing.
-- Site searching.
-- Site management menu.
+- Site listing, sequential pagination, local search, refresh, progress, and partial-result handling.
+- Site Management navigation and read-only Data Center configuration/origin server discovery using the verified v3 API.
+- Configuration changes and origin management remain out of scope.
 
 ## 0.3.0
 

@@ -4,6 +4,19 @@ import OSLog
 protocol ImpervaClient {
     func validateCredentials(apiID: String, apiKey: String) async -> Result<Void, ImpervaError>
     func discoverAccounts(apiID: String, apiKey: String) async -> Result<ImpervaDiscoveryResult, ImpervaError>
+    func discoverSites(
+        accountID: String,
+        apiID: String,
+        apiKey: String,
+        onProgress: @MainActor @Sendable ([Site]) -> Void
+    ) async -> Result<ImpervaSitesDiscoveryResult, ImpervaError>
+    func discoverDataCenters(siteID: String, apiID: String, apiKey: String) async -> Result<[ImpervaDataCentersConfiguration], ImpervaError>
+    func updateDataCenters(
+        siteID: String,
+        request: ImpervaDataCentersUpdateRequest,
+        apiID: String,
+        apiKey: String
+    ) async -> ImpervaConfigurationUpdateResult
 }
 
 private final class ImpervaRedirectBlocker: NSObject, URLSessionTaskDelegate {
@@ -185,6 +198,174 @@ struct LiveImpervaClient: ImpervaClient {
         }
     }
 
+    func discoverSites(
+        accountID: String,
+        apiID: String,
+        apiKey: String,
+        onProgress: @MainActor @Sendable ([Site]) -> Void
+    ) async -> Result<ImpervaSitesDiscoveryResult, ImpervaError> {
+        let trimmedID = apiID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedAccountID = accountID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty, !trimmedKey.isEmpty, !trimmedAccountID.isEmpty else {
+            return .failure(.missingCredentials)
+        }
+
+        do {
+            var pageNum = 0
+            let pageSize = 100
+            var sitesByID: [String: Site] = [:]
+            var seenPageFingerprints = Set<String>()
+
+            while true {
+                try Task.checkCancellation()
+                do {
+                    let response = try await sendRequest(
+                        operation: .listSites,
+                        path: "/api/prov/v1/sites/list",
+                        query: [
+                            "account_id": trimmedAccountID,
+                            "page_size": String(pageSize),
+                            "page_num": String(pageNum)
+                        ],
+                        apiID: trimmedID,
+                        apiKey: trimmedKey,
+                        decode: ImpervaSitesResponse.self
+                    )
+
+                    let fingerprint = response.sites.map(\.siteID).sorted().joined(separator: ",")
+                    guard seenPageFingerprints.insert(fingerprint).inserted else {
+                        guard !sitesByID.isEmpty else { return .failure(.paginationFailed) }
+                        return .success(ImpervaSitesDiscoveryResult(
+                            sites: Site.sortedAlphabetically(Array(sitesByID.values)),
+                            isPartial: true,
+                            partialFailureMessage: "Site pagination repeated a page; showing retrieved sites only."
+                        ))
+                    }
+
+                    for payload in response.sites {
+                        sitesByID[payload.siteID] = payload.site
+                    }
+                    onProgress(Site.sortedAlphabetically(Array(sitesByID.values)))
+
+                    if response.sites.count < pageSize {
+                        return .success(ImpervaSitesDiscoveryResult(
+                            sites: Site.sortedAlphabetically(Array(sitesByID.values)),
+                            isPartial: false,
+                            partialFailureMessage: nil
+                        ))
+                    }
+                    pageNum += 1
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let error as ImpervaError {
+                    if error == .cancelled {
+                        throw error
+                    }
+                    guard !sitesByID.isEmpty else { throw error }
+                    return .success(ImpervaSitesDiscoveryResult(
+                        sites: Site.sortedAlphabetically(Array(sitesByID.values)),
+                        isPartial: true,
+                        partialFailureMessage: "Site pagination stopped before all sites were retrieved."
+                    ))
+                }
+            }
+        } catch is CancellationError {
+            return .failure(.cancelled)
+        } catch let error as ImpervaError {
+            return .failure(error)
+        } catch {
+            return .failure(.invalidResponse)
+        }
+    }
+
+    func discoverDataCenters(
+        siteID: String,
+        apiID: String,
+        apiKey: String
+    ) async -> Result<[ImpervaDataCentersConfiguration], ImpervaError> {
+        let trimmedID = apiID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSiteID = siteID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty, !trimmedKey.isEmpty else {
+            return .failure(.missingCredentials)
+        }
+        guard let numericSiteID = Int64(trimmedSiteID), numericSiteID >= 0 else {
+            return .failure(.invalidRequest)
+        }
+
+        do {
+            let response = try await sendV3Request(
+                operation: .getDataCentersConfiguration,
+                path: "/api/prov/v3/sites/\(numericSiteID)/data-centers-configuration",
+                apiID: trimmedID,
+                apiKey: trimmedKey,
+                decode: ImpervaDataCentersResponse.self
+            )
+            return .success(response.configurations)
+        } catch let error as ImpervaError {
+            return .failure(error)
+        } catch {
+            return .failure(.invalidResponse)
+        }
+    }
+
+    func updateDataCenters(
+        siteID: String,
+        request: ImpervaDataCentersUpdateRequest,
+        apiID: String,
+        apiKey: String
+    ) async -> ImpervaConfigurationUpdateResult {
+        let trimmedID = apiID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSiteID = siteID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty, !trimmedKey.isEmpty else {
+            return .rejected(.missingCredentials)
+        }
+        guard let numericSiteID = Int64(trimmedSiteID), numericSiteID >= 0 else {
+            return .rejected(.invalidRequest)
+        }
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(request)
+        } catch {
+            return .rejected(.invalidRequest)
+        }
+
+        do {
+            try Task.checkCancellation()
+            var urlRequest = try makeRequest(
+                path: "/api/prov/v3/sites/\(numericSiteID)/data-centers-configuration",
+                query: [:],
+                apiID: trimmedID,
+                apiKey: trimmedKey,
+                method: "PUT"
+            )
+            urlRequest.httpBody = body
+            urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let startedAt = Date()
+            let (data, response) = try await session.data(for: urlRequest)
+            let duration = Date().timeIntervalSince(startedAt)
+            logger.debug("operation=\(ImpervaOperation.putDataCentersConfiguration.rawValue, privacy: .public) method=PUT path=\(urlRequest.url?.path ?? "", privacy: .public) status=\((response as? HTTPURLResponse)?.statusCode ?? -1, privacy: .public) duration=\(duration, privacy: .public)")
+            let decoded = try handleV3Response(data: data, response: response, decode: ImpervaDataCentersResponse.self)
+            return .updated(decoded.configurations)
+        } catch is CancellationError {
+            return .outcomeUnknown(.cancelled)
+        } catch let error as URLError {
+            return .outcomeUnknown(mapURLError(error))
+        } catch let error as ImpervaError {
+            if case .httpServerError = error {
+                return .outcomeUnknown(error)
+            }
+            if error == .invalidResponse || error == .decodingFailed {
+                return .outcomeUnknown(error)
+            }
+            return .rejected(error)
+        } catch {
+            return .outcomeUnknown(.invalidResponse)
+        }
+    }
+
     private func paginatedManagedAccounts(
         accountID: String?,
         apiID: String,
@@ -258,7 +439,7 @@ struct LiveImpervaClient: ImpervaClient {
                 decode: ImpervaSubaccountsResponse.self
             )
             let subaccounts = response.resultList
-
+            
             let ids = subaccounts.map(\.subAccountID).sorted().joined(separator: ",")
             let fingerprint = "\(pageNum):\(ids)"
             if seenPageFingerprints.contains(fingerprint) {
@@ -312,11 +493,29 @@ struct LiveImpervaClient: ImpervaClient {
         }
     }
 
+    private func sendV3Request<T: Decodable>(
+        operation: ImpervaOperation,
+        path: String,
+        apiID: String,
+        apiKey: String,
+        decode: T.Type
+    ) async throws -> T {
+        try await executeWithRetry { [self] in
+            let request = try makeRequest(path: path, query: [:], apiID: apiID, apiKey: apiKey, method: "GET")
+            let startedAt = Date()
+            let (data, response) = try await session.data(for: request)
+            let duration = Date().timeIntervalSince(startedAt)
+            logger.debug("operation=\(operation.rawValue, privacy: .public) method=GET path=\(path, privacy: .public) status=\((response as? HTTPURLResponse)?.statusCode ?? -1, privacy: .public) duration=\(duration, privacy: .public)")
+            return try handleV3Response(data: data, response: response, decode: decode)
+        }
+    }
+
     private func makeRequest(
         path: String,
         query: [String: String],
         apiID: String,
-        apiKey: String
+        apiKey: String,
+        method: String = "POST"
     ) throws -> URLRequest {
         guard let baseURL else {
             throw ImpervaError.invalidRequest
@@ -337,18 +536,47 @@ struct LiveImpervaClient: ImpervaClient {
         } else {
             components.queryItems = nil
         }
-        
+
         guard let url = components.url, url.scheme == "https", url.host == baseURL.host else {
             throw ImpervaError.invalidRequest
         }
 
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.httpBody = Data()
+        request.httpMethod = method
+        if method == "POST" {
+            request.httpBody = Data()
+        }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(apiID, forHTTPHeaderField: "x-API-Id")
         request.setValue(apiKey, forHTTPHeaderField: "x-API-Key")
         return request
+    }
+
+    private func handleV3Response<T: Decodable>(
+        data: Data,
+        response: URLResponse,
+        decode: T.Type
+    ) throws -> T {
+        guard let http = response as? HTTPURLResponse else {
+            throw ImpervaError.invalidResponse
+        }
+        guard (200...299).contains(http.statusCode) else {
+            if http.statusCode == 404 {
+                throw ImpervaError.resourceNotFound
+            }
+            if http.statusCode == 400 || http.statusCode == 406 {
+                // Parse only to recognize the documented v3 error envelope; never expose its details.
+                _ = try? JSONDecoder().decode(ImpervaV3ErrorResponse.self, from: data)
+                throw ImpervaError.invalidRequest
+            }
+            throw mapHTTPError(statusCode: http.statusCode, data: data, headers: http.allHeaderFields)
+        }
+
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw ImpervaError.decodingFailed
+        }
     }
 
     private func handleResponse<T: Decodable>(
@@ -365,8 +593,7 @@ struct LiveImpervaClient: ImpervaClient {
         }
 
         let decoder = JSONDecoder()
-        
-        // Check for an API error before decoding the success payload.
+        // Recognize API errors before decoding a success response.
         if let apiResult = try? decoder.decode(ImpervaAPIResult.self, from: data),
            apiResult.res != 0 {
             throw mapAPIResultCode(apiResult.res)
@@ -382,6 +609,9 @@ struct LiveImpervaClient: ImpervaClient {
             }
             if let list = decoded as? ImpervaManagedAccountsResponse, list.res != 0 {
                 throw mapAPIResultCode(list.res)
+            }
+            if let sites = decoded as? ImpervaSitesResponse, sites.res != 0 {
+                throw mapAPIResultCode(sites.res)
             }
             return decoded
         } catch let error as ImpervaError {
@@ -508,12 +738,11 @@ struct LiveImpervaClient: ImpervaClient {
 
 struct FixtureImpervaClient: ImpervaClient {
     func validateCredentials(apiID: String, apiKey: String) async -> Result<Void, ImpervaError> {
-        if apiID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        guard !apiID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(.missingCredentials)
         }
-        if apiID.lowercased().contains("forbidden") {
-            return .failure(.httpAuthorizationFailed)
-        }
+        if apiID.lowercased().contains("forbidden") { return .failure(.httpAuthorizationFailed) }
         if apiID.lowercased().contains("invalid") || apiKey.lowercased().contains("invalid") {
             return .failure(.httpAuthenticationFailed)
         }
@@ -524,16 +753,66 @@ struct FixtureImpervaClient: ImpervaClient {
         guard case .success = await validateCredentials(apiID: apiID, apiKey: apiKey) else {
             return .failure(.httpAuthenticationFailed)
         }
-
         let root = ImpervaDiscoveredAccount(accountID: "1000", name: "Primary Account", parentAccountID: nil)
         let childA = ImpervaDiscoveredAccount(accountID: "1001", name: "Subaccount A", parentAccountID: "1000")
         let childB = ImpervaDiscoveredAccount(accountID: "1002", name: "Subaccount B", parentAccountID: "1000")
-        return .success(
-            ImpervaDiscoveryResult(
-                accounts: [root, childA, childB],
-                isPartial: false,
-                partialFailureMessage: nil
+        return .success(ImpervaDiscoveryResult(accounts: [root, childA, childB], isPartial: false, partialFailureMessage: nil))
+    }
+
+    func discoverSites(accountID: String, apiID: String, apiKey: String, onProgress: @MainActor @Sendable ([Site]) -> Void) async -> Result<ImpervaSitesDiscoveryResult, ImpervaError> {
+        guard case .success = await validateCredentials(apiID: apiID, apiKey: apiKey) else {
+            return .failure(.httpAuthenticationFailed)
+        }
+        let sites = Site.sortedAlphabetically([
+            Site(siteID: "5001", domainName: "alpha.example.test", ownerAccountID: accountID),
+            Site(siteID: "5002", domainName: "beta.example.test", ownerAccountID: accountID)
+        ])
+        onProgress(sites)
+        return .success(ImpervaSitesDiscoveryResult(sites: sites, isPartial: false, partialFailureMessage: nil))
+    }
+
+    func discoverDataCenters(siteID: String, apiID: String, apiKey: String) async -> Result<[ImpervaDataCentersConfiguration], ImpervaError> {
+        guard case .success = await validateCredentials(apiID: apiID, apiKey: apiKey) else {
+            return .failure(.httpAuthenticationFailed)
+        }
+        if apiID.lowercased().contains("editable") {
+            let center = ImpervaDataCenterConfiguration(
+                name: "Primary", id: 7001, ipMode: "MULTIPLE_IP", webServersPerServer: 1,
+                lbAlgorithm: "RANDOM", weight: nil, isEnabled: true, isActive: true,
+                isContent: false, isRestOfTheWorld: false, geoLocations: nil, originPop: nil,
+                servers: [ImpervaOriginServerConfiguration(address: "192.0.2.10", id: 8101, isEnabled: true, serverMode: "ACTIVE", weight: nil)]
             )
+            return .success([ImpervaDataCentersConfiguration(
+                lbAlgorithm: "BEST_CONNECTION_TIME", failOverRequiredMonitors: "MOST",
+                dataCenterMode: "SINGLE_DC", minAvailableServersForDataCenterUp: 1,
+                isPersistent: true, dataCenters: [center]
+            )])
+        }
+        let primary = ImpervaDataCenterConfiguration(
+            name: "Primary", id: 7001, ipMode: "MULTIPLE_IP", webServersPerServer: 1,
+            lbAlgorithm: "WEIGHTED", weight: 60, isEnabled: true, isActive: true,
+            isContent: false, isRestOfTheWorld: false, geoLocations: ["NORTH_AMERICA"], originPop: nil,
+            servers: [
+                ImpervaOriginServerConfiguration(address: "192.0.2.10", id: 8101, isEnabled: true, serverMode: "ACTIVE", weight: 60),
+                ImpervaOriginServerConfiguration(address: "192.0.2.11", id: 8102, isEnabled: true, serverMode: "ACTIVE", weight: 40)
+            ]
         )
+        let secondary = ImpervaDataCenterConfiguration(
+            name: "Secondary", id: 7002, ipMode: "MULTIPLE_IP", webServersPerServer: 1,
+            lbAlgorithm: "WEIGHTED", weight: 40, isEnabled: true, isActive: true,
+            isContent: false, isRestOfTheWorld: false, geoLocations: ["EUROPE"], originPop: nil,
+            servers: [ImpervaOriginServerConfiguration(address: "198.51.100.20", id: 8201, isEnabled: true, serverMode: "ACTIVE", weight: 100)]
+        )
+        return .success([ImpervaDataCentersConfiguration(
+            lbAlgorithm: "GEO_PREFERRED", failOverRequiredMonitors: "MOST", dataCenterMode: "MULTIPLE_DC",
+            minAvailableServersForDataCenterUp: 1, isPersistent: true, dataCenters: [primary, secondary]
+        )])
+    }
+
+    func updateDataCenters(siteID: String, request: ImpervaDataCentersUpdateRequest, apiID: String, apiKey: String) async -> ImpervaConfigurationUpdateResult {
+        guard case .success = await validateCredentials(apiID: apiID, apiKey: apiKey) else {
+            return .rejected(.httpAuthenticationFailed)
+        }
+        return .updated([])
     }
 }
